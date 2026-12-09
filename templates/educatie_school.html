@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% set page_title = s.name ~ ": rezultate " ~ exam_name ~ " " ~ data.year %}
+{% block title %}{{ page_title }} | Educație Brașov | KronPapir{% endblock %}
+{% block meta_description %}<meta name="description" content="{{ s.name }}{% if s.locality %}, {{ s.locality }}{% endif %}: {{ num(s.prezenti) }}{{ de(s.prezenti) }} candidați prezenți la {{ exam_name }} {{ data.year }}, rata {{ pct(s.rata) }}{% if s.medie is not none %}, media {{ s.medie|string|replace('.', ',') }}{% endif %}. Doar totaluri oficiale.">{% endblock %}
+{% block robots %}<meta name="robots" content="index, follow">{% endblock %}
+{% block canonical %}<link rel="canonical" href="https://kronpapir.ro{{ page_path }}">{% endblock %}
+{% block json_ld %}{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>{% endfor %}{% endblock %}
+{% block extra_css %}{% include "_data_css.html" %}{% endblock %}
+{% block content %}
+<div class="main-container" style="display:block">
+  <div>
+    <section class="section">
+      <div class="dp-hero">
+        <p class="kicker"><a href="{{ root }}/{{ exam_slug }}" style="color:inherit">{{ exam_name }} {{ data.year }}, județul Brașov</a></p>
+        <h1>{{ s.name }}{% if s.locality %}, {{ s.locality }}{% endif %}</h1>
+        <div class="dp-stats">
+          <div><b>{{ pct(s.rata) }}</b><span>{% if exam_name == 'Bacalaureat' %}rata de promovare{% else %}cu media cel puțin 5{% endif %} (județul: {{ pct(county.rata) }})</span></div>
+          <div><b>{{ num(s.prezenti) }}</b><span>candidați prezenți din {{ num(s.inscrisi) }} înscriși</span></div>
+          {% if s.medie is not none %}<div><b>{{ s.medie|string|replace('.', ',') }}</b><span>media candidaților cu medie (județul: {{ county.medie|string|replace('.', ',') if county.medie is not none else '–' }})</span></div>{% endif %}
+        </div>
+        <p class="sub">Calculat de KronPapir din setul de date anonimizat al Ministerului Educației{% if data.source_url %} (<a href="{{ data.source_url }}" rel="noopener" target="_blank">sursa</a>){% endif %}.</p>
+      </div>
+    </section>
+    <section class="dp-section">
+      <h2>Candidații după medie</h2>
+      {% if chart %}<figure>{{ chart }}</figure>{% endif %}
+      <div class="dp-wrap"><table class="dp-table"><tbody>
+        <tr><td>Înscriși</td><td class="n">{{ num(s.inscrisi) }}</td></tr>
+        <tr><td>Absenți</td><td class="n">{{ num(s.absenti) }}</td></tr>
+        <tr><td>Eliminați</td><td class="n">{{ num(s.eliminati) }}</td></tr>
+        <tr><td>{% if exam_name == 'Bacalaureat' %}Promovați{% else %}Cu media cel puțin 5{% endif %}</td><td class="n">{{ num(s.promovati) }}</td></tr>
+        <tr><td>{% if exam_name == 'Bacalaureat' %}Respinși{% else %}Sub 5{% endif %}</td><td class="n">{{ num(s.respinsi) }}</td></tr>
+      </tbody></table></div>
+      <p class="dp-note">Doar totaluri; nu publicăm rezultate individuale. Media e media aritmetică a mediilor candidaților prezenți care au medie.</p>
+    </section>
+  </div>
+</div>
+{% endblock %}
