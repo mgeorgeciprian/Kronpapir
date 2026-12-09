@@ -23,8 +23,9 @@ TZ = ZoneInfo("Europe/Bucharest")
 
 @pytest.fixture(autouse=True)
 def anm_on(monkeypatch):
-    """Testele vechi descriu modul cu ANM pornit; cele pentru IARNA_ANM=off îl schimbă."""
+    """Testele vechi descriu modul cu ANM pornit și fără MeteoAlarm; cele noi îl schimbă."""
     monkeypatch.setenv("IARNA_ANM", "on")
+    monkeypatch.setenv("IARNA_METEOALARM", "off")
 NOW = datetime(2026, 12, 9, 17, 0, tzinfo=TZ)
 ROOT = Path(__file__).resolve().parent.parent
 

@@ -32,6 +32,9 @@
   .ia-snow b { display: block; font-size: 1.3rem; }
   .ia-more { margin-top: 8px; font-size: .95rem; }
   @media (max-width: 640px) { .ia-table .opt { display: none; } }
+.ia-orig{margin:.4rem 0 .2rem;padding:.5rem .8rem;border-left:3px solid #c9c4b5;background:#faf8f3;font-size:.95rem}
+.ia-orig p{margin:0 0 .3rem}.ia-orig footer{font-size:.8rem;color:#666}
+.ia-disclaimer{font-size:.8rem;color:#666;margin:.4rem 0 0}
 </style>
 {% endblock %}
 
@@ -48,6 +51,13 @@
 <span class="ia-meta">{% set parts = [] %}{% if w.phenomena %}{% set _ = parts.append(w.phenomena|join(', ')) %}{% endif %}{% if w.max_gust_kmh %}{% set _ = parts.append(('în zonele cu cod ' ~ w.code ~ ', ' if w.kind == 'avertizare' and w.code else '') ~ 'rafale de până la ' ~ w.max_gust_kmh ~ ' km/h') %}{% endif %}{% if w.interval %}{% set _ = parts.append(w.interval) %}{% elif w.start and w.expires %}{% set _ = parts.append(iarna_dt(w.start) ~ ' – ' ~ iarna_dt(w.expires)[-5:]) %}{% elif w.expires %}{% set _ = parts.append('până la ' ~ iarna_dt(w.expires)) %}{% endif %}{{ parts|join(' · ') }} · <a href="{{ w.link }}" rel="noopener nofollow" target="_blank">mesajul ANM</a></span></li>
 {%- endmacro %}
 
+{% macro ma_row(w) -%}
+<li class="ia-ma"><span class="ia-code c-{{ w.code }}">Cod {{ w.code }}</span><strong>{{ w.type_name }}</strong>
+<span class="ia-meta">Emisă de {{ w.sender }} la {{ iarna_dt(w.issued) }}{% if w.start and w.expires %} · valabilă {{ iarna_dt(w.start) }} – {{ iarna_dt(w.expires) }}{% elif w.expires %} · până la {{ iarna_dt(w.expires) }}{% endif %}{% if w.max_gust_kmh %} · rafale de până la {{ w.max_gust_kmh }} km/h{% endif %}{% if w.phenomena %} · {{ w.phenomena|join(', ') }}{% endif %}</span>
+{% if w.original_text %}<blockquote class="ia-orig" lang="ro"><p>{{ w.original_text }}</p>{% if w.instruction %}<p>{{ w.instruction }}</p>{% endif %}<footer>Textul avertizării, nemodificat: {{ w.sender }}, prin <a href="https://meteoalarm.org/en/live/" rel="noopener" target="_blank">www.meteoalarm.org</a></footer></blockquote>{% endif %}
+{% if w.archive_reason %}<span class="ia-meta">Încheiată: {{ w.archive_reason }}</span>{% endif %}</li>
+{%- endmacro %}
+
 {% macro road_row(r, active=False) -%}
 <li>{% if active %}<span class="ia-code c-activ">Activ</span>{% elif r.status == 'inactiv' %}<span class="ia-code c-gri">Încheiat</span>{% endif %}<a href="{{ r.source_url }}" rel="noopener nofollow" target="_blank">{{ r.title }}</a>
 <span class="ia-meta">{% if r.published %}{{ iarna_dt(r.published) }}{% endif %}{% if r.roads %} · {{ r.roads|join(', ') }}{% endif %}{% if r.summary %} · {{ r.summary }}{% endif %}</span></li>
@@ -57,11 +67,12 @@
 {% set b = v.warnings %}
 <section class="ia-block" id="avertizari" aria-labelledby="h-avertizari">
   <h2 id="h-avertizari">{% if full %}Avertizări valabile acum{% else %}Avertizări meteo ANM pentru județul Brașov{% endif %}</h2>
+  {% set ma = b.via == 'meteoalarm' %}
   {{ updated_line(b.source, 'ANM') }}
   {% if not b.source.fresh %}
-    {{ stale_box(b.source, 'avertizările ANM', 'https://www.meteoromania.ro/avertizari/', 'meteoromania.ro/avertizari') }}
+    {% if ma %}{{ stale_box(b.source, 'avertizările ANM', 'https://meteoalarm.org/en/live/region/RO', 'www.meteoalarm.org') }}{% else %}{{ stale_box(b.source, 'avertizările ANM', 'https://www.meteoromania.ro/avertizari/', 'meteoromania.ro/avertizari') }}{% endif %}
   {% elif b['items'] %}
-    <ul class="ia-list">{% for w in b['items'] %}{{ warning_row(w) }}{% endfor %}</ul>
+    <ul class="ia-list">{% for w in b['items'] %}{% if ma %}{{ ma_row(w) }}{% else %}{{ warning_row(w) }}{% endif %}{% endfor %}</ul>
   {% else %}
     <p class="ia-empty">ANM nu are acum nicio avertizare (cod galben, portocaliu sau roșu) care să privească județul Brașov.</p>
   {% endif %}
@@ -71,13 +82,21 @@
     <ul class="ia-list">{% for w in b.national %}{{ warning_row(w) }}{% endfor %}</ul>
   {% endif %}
   {% if full %}
+    {% if ma %}
+    <p class="ia-note">Avertizările sunt emise de Administrația Națională de Meteorologie pentru județul Brașov și le preluăm prin MeteoAlarm, platforma serviciilor meteorologice europene, la fiecare 3 minute. Sub fiecare avertizare e textul ANM întreg, nemodificat; rândul de deasupra lui (tipul, fenomenele, rafala) e rezumatul nostru.</p>
+    {% else %}
     <p class="ia-note">Codurile vin din harta pe județe și zone a fiecărei avertizări ANM („tot județul” sau o zonă din județ, de exemplu zona de munte de peste 1400 m). Fenomenele sunt cuvintele-cheie din textul ANM; mesajul întreg, cu harta, e pe site-ul ANM.</p>
+    {% endif %}
     {% if b.ended %}
     <h3>Avertizări încheiate în ultimele 7 zile</h3>
-    <ul class="ia-list">{% for w in b.ended %}{{ warning_row(w) }}{% endfor %}</ul>
+    <ul class="ia-list">{% for w in b.ended %}{% if ma %}{{ ma_row(w) }}{% else %}{{ warning_row(w) }}{% endif %}{% endfor %}</ul>
     {% endif %}
   {% else %}
     <p class="ia-more"><a href="{{ hub_path }}/{{ pages.avertizari.slug }}">Toate avertizările și cele încheiate recent →</a></p>
+  {% endif %}
+  {% if ma %}
+  <p class="ia-disclaimer" lang="ro">{{ b.disclaimer_ro }}</p>
+  <p class="ia-disclaimer" lang="en">Time delays between this website and the <a href="https://meteoalarm.org/en/live/" rel="noopener" target="_blank">www.meteoalarm.org</a> website are possible. For the most up-to-date awareness information as published by the participating National Meteorological and Hydrological Services, please refer to <a href="https://meteoalarm.org/en/live/" rel="noopener" target="_blank">www.meteoalarm.org</a>.</p>
   {% endif %}
 </section>
 {%- endmacro %}
@@ -154,7 +173,7 @@
 <div class="main-container" style="display:block"><section class="section">
   <h1 class="section-title">{{ meta.h1 }}</h1>
   {% if not kind %}
-  {% if v.anm_on %}<p class="ia-intro">Ce trebuie să știi azi, {{ v.today }}, despre iarna din județul Brașov: dacă ANM a dat cod de ninsoare, viscol sau ger, ce drumuri sunt închise ori îngreunate și ce instalații funcționează în Poiana Brașov. Citim sursele oficiale de mai multe ori pe zi; la fiecare bloc scrie când l-am actualizat, iar datele vechi nu le mai afișăm.</p>{% else %}<p class="ia-intro">Ce trebuie să știi azi, {{ v.today }}, despre iarna din județul Brașov: ce drumuri sunt închise ori îngreunate și ce instalații funcționează în Poiana Brașov. Citim sursele oficiale de mai multe ori pe zi; la fiecare bloc scrie când l-am actualizat, iar datele vechi nu le mai afișăm.</p>{% endif %}
+  {% if v.warnings %}<p class="ia-intro">Ce trebuie să știi azi, {{ v.today }}, despre iarna din județul Brașov: dacă ANM a dat cod de ninsoare, viscol sau ger, ce drumuri sunt închise ori îngreunate și ce instalații funcționează în Poiana Brașov. Citim sursele oficiale de mai multe ori pe zi; la fiecare bloc scrie când l-am actualizat, iar datele vechi nu le mai afișăm.</p>{% else %}<p class="ia-intro">Ce trebuie să știi azi, {{ v.today }}, despre iarna din județul Brașov: ce drumuri sunt închise ori îngreunate și ce instalații funcționează în Poiana Brașov. Citim sursele oficiale de mai multe ori pe zi; la fiecare bloc scrie când l-am actualizat, iar datele vechi nu le mai afișăm.</p>{% endif %}
   {% elif kind == 'partii' %}
   <p class="ia-intro">Starea telecabinelor, telescaunelor și teleschiurilor din Poiana Brașov, așa cum o publică operatorul lor{% if v.anm_on %}, plus stratul de zăpadă măsurat de stațiile ANM din județ{% endif %}. Verifică și la casele de bilete înainte să urci: starea se poate schimba în timpul zilei.</p>
   {% elif kind == 'avertizari' %}
@@ -171,7 +190,7 @@
   {% if not v.has_data %}
     <p class="ia-stale">Încă nu avem date pentru această pagină. Până atunci: <a href="https://www.meteoromania.ro/avertizari/" rel="noopener nofollow" target="_blank">avertizările ANM</a>, <a href="https://politiaromana.ro/ro/info-trafic" rel="noopener nofollow" target="_blank">INFOTRAFIC</a>, <a href="https://www.discoverpoiana.ro/ro/instalatii-poiana-brasov" rel="noopener nofollow" target="_blank">instalațiile din Poiana Brașov</a>.</p>
   {% elif not kind %}
-    {% if v.anm_on %}{{ block_warnings(False) }}{% else %}<p class="ia-note" id="avertizari">Avertizările meteo oficiale pentru județul Brașov (cod galben, portocaliu, roșu) le găsești pe site-ul ANM: <a href="https://www.meteoromania.ro/avertizari/" rel="noopener nofollow" target="_blank">meteoromania.ro/avertizari</a>.</p>{% endif %}
+    {% if v.warnings %}{{ block_warnings(False) }}{% else %}<p class="ia-note" id="avertizari">Avertizările meteo oficiale pentru județul Brașov (cod galben, portocaliu, roșu) le găsești pe site-ul ANM: <a href="https://www.meteoromania.ro/avertizari/" rel="noopener nofollow" target="_blank">meteoromania.ro/avertizari</a>.</p>{% endif %}
     {{ block_roads(False) }}
     {{ block_ski(False) }}
   {% elif kind == 'avertizari' %}

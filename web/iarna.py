@@ -17,6 +17,7 @@ from flask import Blueprint, abort, current_app, render_template
 
 from editorial.presentation import SITE_NAME, SITE_URL
 from sources.iarna import anm_enabled
+from sources.iarna import meteoalarm
 
 TZ = ZoneInfo("Europe/Bucharest")
 HUB_PATH = "/iarna-brasov"
@@ -29,6 +30,8 @@ STALE = {
     "trafic": timedelta(hours=6),
     "poiana": timedelta(hours=12),
     "anm_statii": timedelta(hours=12),
+    # MeteoAlarm cere întârziere sub 10 minute; cronul rulează la 3 minute, deci tolerăm o rulare ratată
+    "meteoalarm": timedelta(minutes=8),
 }
 ROAD_ACTIVE_FOR = timedelta(hours=24)   # „Activ” la Poliție, dar mai vechi de 24 h: nu-l mai dăm ca actual
 RECENT_ARCHIVE_DAYS = 7
@@ -49,7 +52,7 @@ PAGES = {
         "slug": "avertizari-meteo",
         "h1": "Avertizări meteo ANM pentru județul Brașov",
         "title": "Cod galben, portocaliu sau roșu în Brașov: avertizări ANM",
-        "description": "Avertizările meteorologice ANM valabile acum pentru județul Brașov: codul, zona din județ, fenomenele și intervalul, cu link la mesajul oficial. Actualizat de mai multe ori pe zi.",
+        "description": "Avertizările meteorologice ANM valabile acum pentru județul Brașov, cu textul oficial întreg, ora emiterii, codul și intervalul, prin MeteoAlarm. Actualizat la câteva minute.",
     },
     "drumuri": {
         "slug": "drumuri",
@@ -70,17 +73,22 @@ HUB_TITLE = {True: "Iarna în Brașov: pârtii, avertizări meteo, drumuri",
              False: "Iarna în Brașov: pârtii Poiana Brașov și drumuri închise"}
 
 
+def warnings_on():
+    """Avertizările vin prin MeteoAlarm (implicit pornit) sau direct de la ANM (IARNA_ANM=on)."""
+    return meteoalarm.enabled() or anm_enabled()
+
+
 def pages():
-    """Paginile active: fără ANM nu există pagina de avertizări, iar pagina de pârtii nu promite zăpada."""
-    if anm_enabled():
-        return PAGES
-    out = {k: dict(p) for k, p in PAGES.items() if k != "avertizari"}
-    out["partii"].update(PARTII_OFF)
+    """Paginile active: fără nicio sursă de avertizări nu există pagina lor; fără ANM pagina de pârtii
+    nu promite stratul de zăpadă (el vine doar de la stațiile ANM)."""
+    out = {k: dict(p) for k, p in PAGES.items() if k != "avertizari" or warnings_on()}
+    if not anm_enabled():
+        out["partii"].update(PARTII_OFF)
     return out
 
 
 def hub_description():
-    return HUB_DESCRIPTION if anm_enabled() else HUB_DESCRIPTION_OFF
+    return HUB_DESCRIPTION if warnings_on() else HUB_DESCRIPTION_OFF
 
 
 bp = Blueprint("iarna", __name__)
@@ -167,6 +175,30 @@ def source_state(status, key, now):
 
 # ---------- blocuri ----------
 
+def load_meteoalarm():
+    return _read(data_dir() / "meteoalarm.json", {})
+
+
+def meteoalarm_block(state, now):
+    """Avertizările MeteoAlarm: doar dacă ultima citire reușită e mai nouă de STALE (termenii cer <10 min)."""
+    src = source_state({"sources": {"meteoalarm": state.get("source") or {}}}, "meteoalarm", now)
+    src.setdefault("name", meteoalarm.SOURCE)
+    src.setdefault("url", meteoalarm.METEOALARM_URL)
+    local_now = now.astimezone(TZ).replace(tzinfo=None)
+    items = []
+    if src["fresh"]:
+        for w in state.get("warnings") or []:
+            end = _local(w.get("expires"))
+            if not (end and end <= local_now):
+                items.append(w)
+    ended = sorted((state.get("ended") or {}).values(), key=lambda w: w.get("expires") or "", reverse=True)
+    top = max((w.get("code") for w in items), key=lambda c: {"galben": 1, "portocaliu": 2, "roșu": 3}.get(c, 0),
+              default=None)
+    return {"via": "meteoalarm", "source": src, "items": items, "national": [], "ended": ended[:20], "top": top,
+            "disclaimer_en": meteoalarm.DISCLAIMER_EN, "disclaimer_ro": meteoalarm.DISCLAIMER_RO,
+            "meteoalarm_url": meteoalarm.METEOALARM_URL}
+
+
 def warnings_block(status, archive, now):
     src = source_state(status, "anm", now)
     nowc = source_state(status, "anm_nowcasting", now)
@@ -230,14 +262,18 @@ def view(now=None):
     ski = ski_block(status, now)
     if not anm_on:
         ski.update(snow=[], snow_source=None)
+    if meteoalarm.enabled():
+        warnings = meteoalarm_block(load_meteoalarm(), now)
+    else:
+        warnings = warnings_block(status, archive, now) if anm_on else None
     return {
         "anm_on": anm_on,
-        "warnings": warnings_block(status, archive, now) if anm_on else None,
+        "warnings": warnings,
         "roads": roads_block(status, archive, now),
         "ski": ski,
         "updated": fmt_dt(status.get("updated")),
         "updated_iso": status.get("updated"),
-        "has_data": bool(status),
+        "has_data": bool(status) or bool(warnings and warnings["source"].get("fetched_at")),
         "today": f"{now.day} {MONTHS[now.month - 1]} {now.year}",
     }
 
@@ -274,11 +310,15 @@ def jsonld(v, kind=None):
     if kind in (None, "avertizari") and v.get("warnings"):
         for w in v["warnings"]["items"]:
             name = f"{w.get('type_name') or 'Avertizare'}" + (f": cod {w['code']}" if w.get("code") else "")
+            if w.get("original_text"):
+                name += f" ({w.get('sender') or 'ANM'})"
             ann = {"@context": "https://schema.org", "@type": "SpecialAnnouncement", "name": name,
                    "url": w.get("link"),
                    "spatialCoverage": area, "datePosted": _iso_tz(w.get("issued")),
                    "expires": _iso_tz(w.get("expires"))}
-            if w.get("phenomena"):
+            if w.get("original_text"):
+                ann["text"] = w["original_text"]
+            elif w.get("phenomena"):
                 ann["text"] = ", ".join(w["phenomena"]) + (f"; {', '.join(w['areas'])}" if w.get("areas") else "")
             out.append({k: val for k, val in ann.items() if val})
     if kind in (None, "drumuri"):
@@ -321,7 +361,7 @@ def sitemap_entries():
 
 def _render(kind=None):
     v = view()
-    meta = pages().get(kind) or {"title": HUB_TITLE[v["anm_on"]], "h1": "Iarna în Brașov",
+    meta = pages().get(kind) or {"title": HUB_TITLE[bool(v["warnings"])], "h1": "Iarna în Brașov",
                                  "description": hub_description()}
     return render_template(
         "iarna.html", v=v, kind=kind, meta=meta, pages=pages(), hub_path=HUB_PATH,
