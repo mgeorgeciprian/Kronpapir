@@ -1,9 +1,8 @@
-"""Widget endpoints /api/curs, /api/vreme, /api/aer. Upstream calls are mocked.
+"""Widget endpoint /api/curs (vremea și aerul: tests/test_vreme.py). Upstream calls are mocked.
 
 Run: PYTHONDONTWRITEBYTECODE=1 python -m unittest tests.test_widgets -v
 """
 import io
-import json
 import os
 import sys
 import unittest
@@ -23,7 +22,6 @@ BNR = b'''<?xml version="1.0" encoding="utf-8"?>
 <Rate currency="EUR">5.3443</Rate><Rate currency="GBP">6.4050</Rate>
 <Rate currency="HUF" multiplier="100">1.3000</Rate><Rate currency="USD">4.7518</Rate>
 </Cube></Body></DataSet>'''
-WEATHER = json.dumps({'current': {'temperature_2m': 6.8, 'weather_code': 3}}).encode()
 
 
 def answer(body):
@@ -53,18 +51,16 @@ class WidgetTests(unittest.TestCase):
         self.urlopen.return_value = answer(BNR.replace(b'https://www.bnr.ro', b'http://www.bnr.ro'))
         self.assertEqual(self.client.get('/api/curs').status_code, 200)
 
-    def test_vreme_keeps_open_meteo_shape(self):
-        self.urlopen.return_value = answer(WEATHER)
-        self.assertEqual(self.client.get('/api/vreme').json['current']['weather_code'], 3)
-
-    def test_aer(self):
-        self.urlopen.return_value = answer(b'{"current": {"european_aqi": 38}}')
-        self.assertEqual(self.client.get('/api/aer').json['current']['european_aqi'], 38)
+    def test_open_meteo_endpoints_are_gone(self):
+        # Open-Meteo gratuit e doar necomercial; vremea vine acum din data/vreme/widget.json
+        self.assertEqual(self.client.get('/api/vreme').status_code, 404)
+        self.assertEqual(self.client.get('/api/aer').status_code, 404)
+        self.urlopen.assert_not_called()
 
     def test_cache_avoids_second_call(self):
-        self.urlopen.return_value = answer(WEATHER)
-        self.client.get('/api/vreme')
-        self.client.get('/api/vreme')
+        self.urlopen.return_value = answer(BNR)
+        self.client.get('/api/curs')
+        self.client.get('/api/curs')
         self.assertEqual(self.urlopen.call_count, 1)
 
     def test_failure_without_cache_is_503_and_backs_off(self):
@@ -75,25 +71,25 @@ class WidgetTests(unittest.TestCase):
 
     def test_recovers_after_retry_window(self):
         self.urlopen.side_effect = OSError('timeout')
-        self.client.get('/api/vreme')
+        self.client.get('/api/curs')
         self.urlopen.side_effect = None
-        self.urlopen.return_value = answer(WEATHER)
+        self.urlopen.return_value = answer(BNR)
         self.clock.return_value += webapp.WIDGET_RETRY_SECONDS + 1
-        self.assertEqual(self.client.get('/api/vreme').status_code, 200)
+        self.assertEqual(self.client.get('/api/curs').status_code, 200)
 
     def test_stale_value_served_when_refresh_fails(self):
-        self.urlopen.return_value = answer(WEATHER)
-        self.client.get('/api/vreme')
-        self.clock.return_value += 1000
+        self.urlopen.return_value = answer(BNR)
+        self.client.get('/api/curs')
+        self.clock.return_value += 4000
         self.urlopen.side_effect = OSError('timeout')
-        self.assertEqual(self.client.get('/api/vreme').status_code, 200)
+        self.assertEqual(self.client.get('/api/curs').status_code, 200)
 
     def test_too_old_value_is_dropped(self):
-        self.urlopen.return_value = answer(WEATHER)
-        self.client.get('/api/vreme')
-        self.clock.return_value += 7 * 3600
+        self.urlopen.return_value = answer(BNR)
+        self.client.get('/api/curs')
+        self.clock.return_value += 5 * 86400
         self.urlopen.side_effect = OSError('timeout')
-        self.assertEqual(self.client.get('/api/vreme').status_code, 503)
+        self.assertEqual(self.client.get('/api/curs').status_code, 503)
 
     def test_incomplete_bnr_feed_is_rejected(self):
         self.urlopen.return_value = answer(BNR.replace(b'<Rate currency="USD">4.7518</Rate>', b''))

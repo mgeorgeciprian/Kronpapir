@@ -96,6 +96,7 @@
   </div>
 
   <aside class="sidebar">
+    {% include "_vreme.html" %}
     <div class="sidebar-box">
       <h3 class="sidebar-title">🔎 Alte căutări</h3>
       {% for s, n in others if s.kind == 'topic' %}

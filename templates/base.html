@@ -133,7 +133,6 @@
     /* Valorile vin prin JS: le rezervăm lățimea, ca bara să nu se lățească și să împingă pagina (CLS). */
     #info-bar strong { display: inline-block; text-align: left; font-variant-numeric: tabular-nums; }
     #eur-rate, #usd-rate, #gbp-rate { min-width: 6ch; }
-    #info-temp { min-width: 4.5ch; } #info-aqi { min-width: 2.5ch; }
     #info-date { display: inline-block; min-width: 27ch; }
   </style>
   <div id="info-bar" style="background-color: #1a1a2e; color: #ccc; font-size: 0.78rem; padding: 4px 0; border-bottom: 1px solid #333;">
@@ -146,9 +145,9 @@
         <span>💷 GBP: <strong id="gbp-rate" style="color: #C9A84C;">--</strong> RON</span>
       </div>
       <div style="display: flex; gap: 12px; align-items: center;">
-        <span>🌡️ Brașov: <strong id="info-temp" style="color: #fff;">--°C</strong></span>
-        <span style="color: #666;">|</span>
-        <span>🌿 AQI: <strong id="info-aqi" style="color: #4caf50;">--</strong></span>
+        {% if meteo and meteo.now %}<span>🌡️ Brașov: <strong id="info-temp" style="color: #fff;">{{ meteo.now.temp }}°C</strong></span>{% endif %}
+        {% if meteo and meteo.now and meteo.air %}<span style="color: #666;">|</span>{% endif %}
+        {% if meteo and meteo.air %}<span>🌿 Aer: <strong id="info-aqi" style="color: {{ meteo.air.color if meteo.air.level > 1 else '#7ddc8b' }};">{{ meteo.air.label }}</strong></span>{% endif %}
       </div>
     </div>
   </div>
@@ -511,87 +510,6 @@
       .catch(() => {});
   })();
 
-  // === WEATHER via Open-Meteo, prin /api/vreme ===
-  (function() {
-    fetch('/api/vreme')
-      .then(r => r.json())
-      .then(data => {
-        const c = data.current;
-        const temp = Math.round(c.temperature_2m);
-        const humidity = c.relative_humidity_2m;
-        const wind = Math.round(c.wind_speed_10m);
-        const code = c.weather_code;
-
-        const descriptions = {
-          0: 'Cer senin ☀️', 1: 'Predominant senin 🌤️', 2: 'Parțial noros ⛅',
-          3: 'Acoperit ☁️', 45: 'Ceață 🌫️', 48: 'Ceață cu chiciură 🌫️',
-          51: 'Burniță ușoară 🌦️', 53: 'Burniță 🌧️', 55: 'Burniță densă 🌧️',
-          61: 'Ploaie ușoară 🌦️', 63: 'Ploaie 🌧️', 65: 'Ploaie abundentă 🌧️',
-          71: 'Ninsoare ușoară ❄️', 73: 'Ninsoare ❄️', 75: 'Ninsoare abundentă ❄️',
-          80: 'Averse ușoare 🌦️', 81: 'Averse 🌧️', 82: 'Averse puternice ⛈️',
-          95: 'Furtună ⛈️', 96: 'Furtună cu grindină ⛈️'
-        };
-        const desc = descriptions[code] || 'Variabil 🌤️';
-
-        // Sidebar widget
-        const wTemp = document.getElementById('weather-temp');
-        if (wTemp) wTemp.textContent = temp + '°C';
-        const wDesc = document.getElementById('weather-desc');
-        if (wDesc) wDesc.textContent = desc;
-        const wWind = document.getElementById('weather-wind');
-        if (wWind) wWind.textContent = '💨 ' + wind + ' km/h  ';
-        const wHum = document.getElementById('weather-humidity');
-        if (wHum) wHum.textContent = '💧 ' + humidity + '%';
-
-        // Info bar (compact)
-        const iTemp = document.getElementById('info-temp');
-        if (iTemp) iTemp.textContent = temp + '°C';
-      })
-      .catch(() => {
-        const wDesc = document.getElementById('weather-desc');
-        if (wDesc) wDesc.textContent = 'Indisponibil';
-      });
-  })();
-
-  // === AIR QUALITY via Open-Meteo (European AQI), prin /api/aer ===
-  (function() {
-    fetch('/api/aer')
-      .then(r => r.json())
-      .then(data => {
-        const c = data.current;
-        const aqi = c.european_aqi;
-        let label, color;
-
-        // European AQI scale (EAQI)
-        if (aqi <= 20) { label = 'Buna'; color = '#4caf50'; }
-        else if (aqi <= 40) { label = 'Acceptabila'; color = '#8bc34a'; }
-        else if (aqi <= 60) { label = 'Moderata'; color = '#ff9800'; }
-        else if (aqi <= 80) { label = 'Slaba'; color = '#ff5722'; }
-        else if (aqi <= 100) { label = 'F. Slaba'; color = '#f44336'; }
-        else { label = 'Periculoasa'; color = '#9c27b0'; }
-
-        // Sidebar widget
-        const aqiVal = document.getElementById('aqi-value');
-        if (aqiVal) { aqiVal.textContent = aqi; aqiVal.style.color = color; }
-        const aqiLbl = document.getElementById('aqi-label');
-        if (aqiLbl) aqiLbl.textContent = label;
-
-        let details = [];
-        if (c.pm2_5 != null) details.push('PM2.5: ' + c.pm2_5.toFixed(1));
-        if (c.pm10 != null) details.push('PM10: ' + c.pm10.toFixed(1));
-        if (c.nitrogen_dioxide != null) details.push('NO\u2082: ' + c.nitrogen_dioxide.toFixed(1));
-        const aqiDet = document.getElementById('aqi-details');
-        if (aqiDet && details.length) aqiDet.textContent = details.join(' | ');
-
-        // Info bar (compact)
-        const infoAqi = document.getElementById('info-aqi');
-        if (infoAqi) { infoAqi.textContent = aqi; infoAqi.style.color = color; }
-      })
-      .catch(() => {
-        const aqiLbl = document.getElementById('aqi-label');
-        if (aqiLbl) aqiLbl.textContent = 'Indisponibil';
-      });
-  })();
   </script>
 
   {% block extra_js %}{% endblock %}

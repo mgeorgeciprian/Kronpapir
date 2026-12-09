@@ -35,6 +35,7 @@ from web import avarii as avarii_web  # noqa: E402
 from web import autorizatii as autorizatii_web  # noqa: E402
 from web import posturi as posturi_web  # noqa: E402
 from web import iarna as iarna_web  # noqa: E402
+from web import vreme as vreme_web  # noqa: E402
 from web import imobiliare as imobiliare_web  # noqa: E402
 from web import sport as sport_web  # noqa: E402
 from web import educatie as educatie_web  # noqa: E402
@@ -1006,13 +1007,8 @@ def _cleanup_old_contact_messages():
             pass
 
 
-# Widget-uri (curs, vreme, aer): datele vin prin server, cu cache per worker.
+# Widget-ul de curs: datele vin prin server, cu cache per worker. Vremea și aerul: web/vreme.py.
 BNR_RATES_URL = 'https://curs.bnr.ro/nbrfxrates.xml'
-WEATHER_URL = ('https://api.open-meteo.com/v1/forecast?latitude=45.6427&longitude=25.5887'
-               '&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code'
-               '&timezone=Europe/Bucharest')
-AIR_URL = ('https://air-quality-api.open-meteo.com/v1/air-quality?latitude=45.6427&longitude=25.5887'
-           '&current=european_aqi,pm10,pm2_5,nitrogen_dioxide&timezone=Europe%2FBucharest')
 WIDGET_TIMEOUT = 5
 WIDGET_RETRY_SECONDS = 60
 _widget_cache = {}
@@ -1073,18 +1069,6 @@ def widget_response(data, max_age):
 def api_curs():
     """Cursul BNR (RON pentru 1 EUR/USD/GBP)."""
     return widget_response(cached_widget('curs', BNR_RATES_URL, parse_bnr_rates, 3600, 4 * 86400), 600)
-
-
-@app.route('/api/vreme')
-def api_vreme():
-    """Vremea curentă în Brașov (Open-Meteo)."""
-    return widget_response(cached_widget('vreme', WEATHER_URL, json.loads, 900, 6 * 3600), 300)
-
-
-@app.route('/api/aer')
-def api_aer():
-    """Calitatea aerului în Brașov (Open-Meteo)."""
-    return widget_response(cached_widget('aer', AIR_URL, json.loads, 900, 6 * 3600), 300)
 
 
 @app.route('/api/articles')
@@ -2194,6 +2178,12 @@ _STYLE_CSS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'sta
 def inject_season():
     """Decorul de iarnă (fulgul de pe banner): între 1 decembrie și sfârșitul lui februarie."""
     return {'winter_season': datetime.now(ZoneInfo('Europe/Bucharest')).month in (12, 1, 2)}
+
+
+@app.context_processor
+def inject_meteo():
+    """Vremea și aerul în Brașov: caseta din bara laterală și bara de sus (web/vreme.py)."""
+    return {'meteo': vreme_web.widget()}
 
 
 @app.context_processor

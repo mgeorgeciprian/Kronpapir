@@ -1,0 +1,38 @@
+{# Caseta „Vremea în Brașov”, prima în bara din dreapta a fiecărei pagini (date: web/vreme.py, stil: .mt-* în style.css). #}
+{% if meteo %}
+<div class="sidebar-box mt-box">
+  <h3 class="sidebar-title">🌡️ Vremea în Brașov</h3>
+  {% if meteo.warning %}<a class="mt-alert c-{{ meteo.warning.code }}" href="{{ meteo.warning.path }}">⚠️ Cod {{ meteo.warning.code }} ANM pentru județ →</a>{% endif %}
+  {% set n = meteo.now %}
+  {% if n %}
+  <div class="mt-now">
+    <span class="mt-icon" aria-hidden="true">{{ n.icon }}</span>
+    <span class="mt-temp">{{ n.temp }}°C</span>
+    <span class="mt-desc">{{ n.desc or '' }}
+      <small>{% if n.wind_kmh is not none %}vânt {{ n.wind_kmh }} km/h{% endif %}{% if n.humidity is not none %} · umiditate {{ n.humidity }}%{% endif %}{% if n.snow_cm %} · zăpadă {{ n.snow_cm }} cm{% endif %}</small>
+    </span>
+  </div>
+  {% endif %}
+  {% if meteo.hours %}
+  <ul class="mt-hours" aria-label="Următoarele ore">
+    {% for h in meteo.hours %}<li title="{{ h.desc or '' }}"><span>{{ h.time }}</span><i aria-hidden="true">{{ h.icon }}</i><b>{{ h.temp }}°</b></li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if meteo.days %}
+  <ul class="mt-days" aria-label="Următoarele zile">
+    {% for d in meteo.days %}<li title="{{ d.desc or '' }}{% if d.precip >= 0.5 %}, {{ d.precip }} mm{% endif %}"><span>{{ d.name }}</span><i aria-hidden="true">{{ d.icon }}</i><b>{{ d.max }}°</b><small>{{ d.min }}°</small></li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% set a = meteo.air %}
+  {% if a %}
+  <div class="mt-air">
+    <span class="mt-dot" style="background: {{ a.color }}"></span>
+    <span><b>Aer: {{ a.label }}</b>
+      <small>PM2.5 {{ a.pm25 }} · PM10 {{ a.pm10 }} µg/m³, {{ a.sensors }} {{ 'senzor' if a.sensors == 1 else 'senzori' }}, ora {{ a.measured_at[11:16] }}.
+      Valori orientative{% if a.humid %}; la umiditate mare senzorii exagerează{% endif %}. Oficial: <a href="https://www.calitateaer.ro/public/monitoring-page/quality-indices-page/?__locale=ro" target="_blank" rel="noopener">calitateaer.ro</a></small>
+    </span>
+  </div>
+  {% endif %}
+  <p class="mt-src">Date: {% for s in meteo.sources %}<a href="{{ s.link }}" target="_blank" rel="noopener">{{ s.label }}</a>{{ '; ' if not loop.last }}{% endfor %}.</p>
+</div>
+{% endif %}

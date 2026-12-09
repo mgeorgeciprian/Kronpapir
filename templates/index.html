@@ -248,6 +248,7 @@
 
   <!-- Sidebar -->
   <aside class="sidebar">
+    {% include "_vreme.html" %}
     {% if winter %}{% with iw_where = 'desktop' %}{% include "_iarna_home.html" %}{% endwith %}{% endif %}
     {% if primaria %}
     <div class="sidebar-box pb-side">
@@ -316,29 +317,6 @@
       <a href="/national" style="display: block; margin-top: var(--space-md); padding-top: var(--space-md); border-top: 1px solid var(--border); color: var(--primary); font-weight: 600;">Toate știrile naționale →</a>
     </div>
     {% endif %}
-
-    <!-- Weather Widget (live via Open-Meteo API) -->
-    <div class="weather-widget" id="weather-widget">
-      <h3>🌤️ Brașov, România</h3>
-      <div class="weather-temp" id="weather-temp">--°C</div>
-      <div class="weather-desc" id="weather-desc">Se încarcă...</div>
-      <div style="margin-top: var(--space-sm); font-size: 0.85rem; opacity: 0.8;">
-        <span id="weather-wind"></span>
-        <span id="weather-humidity"></span>
-      </div>
-      <a href="https://www.google.com/search?q=vremea+brasov" target="_blank" rel="noopener" class="weather-link" style="margin-top: var(--space-sm);">Prognoza completă →</a>
-    </div>
-
-    <!-- Air Quality Widget (AQICN) -->
-    <div class="sidebar-box">
-      <h3 class="sidebar-title">🌿 Calitatea Aerului</h3>
-      <div id="air-quality-widget" style="text-align: center; padding: var(--space-md) 0;">
-        <div id="aqi-value" style="font-size: 2.5rem; font-weight: bold; color: var(--primary);">--</div>
-        <div id="aqi-label" style="font-size: 0.9rem; color: var(--text-secondary); margin-top: var(--space-xs);">Se încarcă...</div>
-        <div id="aqi-details" style="font-size: 0.8rem; color: var(--text-secondary); margin-top: var(--space-sm);"></div>
-      </div>
-      <a href="https://aqicn.org/city/romania/brasov/" target="_blank" rel="noopener" style="display: block; text-align: center; color: var(--primary); font-weight: 600; font-size: 0.85rem; margin-top: var(--space-sm);">Detalii calitate aer →</a>
-    </div>
 
     <!-- Traffic Widget (Google Maps embed) -->
     <div class="sidebar-box" style="padding: 0; overflow: hidden;">

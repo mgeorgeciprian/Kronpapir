@@ -48,6 +48,7 @@
     </div>
   </article>
   <aside class="sidebar">
+    {% include "_vreme.html" %}
     {% if related %}
     <div class="sidebar-box"><h3 class="sidebar-title">Alte concursuri</h3>
       <ul class="job-related">{% for r in related %}<li><a href="{{ job_path(r) }}">{{ r.title }}</a><small>{{ r.institution or '' }} · {{ place(r) }}</small></li>{% endfor %}</ul></div>
