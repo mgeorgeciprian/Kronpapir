@@ -18,7 +18,8 @@ Editor și proprietar: George. El aprobă strategia, schimbările mari și tot c
 3. **Publicarea:**
    - automat: doar articolele de date (joburi, cursuri, avarii, licitații), după fact-check cu scor ≥ 8;
    - draft pentru George: editorialele, subiectele sensibile (politică, accidente, persoane private, sănătate) și tot ce are scor sub 8;
-   - editorialele și subiectele sensibile nu se publică niciodată fără aprobarea lui George.
+   - subiectele sensibile nu se publică niciodată fără aprobarea lui George.
+   - excepție aprobată de George pe 09.12.2026: editorialele zilnice (`run_pipeline.py editorial`, 22:00) se publică automat dacă fact-check-ul dă scor ≥ 8 și nu are erori blocante (`editorial.store.publish_editorial_automatic`); restul rămân ciorne. George le citește dimineața și le șterge pe cele greșite. Până le marchează verificate au noindex, semnătura „Redacția AI KronPapir” și nu se postează pe Facebook.
    - excepție aprobată de George pe 27.11.2026: explicațiile „pe înțelesul tuturor” ale proiectelor HCL (`ai/hcl_explainer.py`, doar din PDF-urile oficiale) se publică automat pe `/afaceri-brasov/primaria-brasov` dacă fact-check-ul dă scor ≥ 8 și nu are erori, cu eticheta „Explicație generată automat de Redacția AI KronPapir din documentele oficiale”; restul rămân ciorne în `/admin/explicatii-hcl`.
 4. **Semnăturile:**
    - articol verificat de George: „Scris de Redacția AI KronPapir, cu verificare umană”;

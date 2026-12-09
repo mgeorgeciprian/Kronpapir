@@ -182,8 +182,10 @@ def select_articles(articles, history, mode="editorial"):
         if history.is_posted(art.get("id", "")):
             continue
 
-        if art.get("is_editorial") or art.get("category") == "editorial":
-            editorials.append(art)
+        if art.get("is_editorial") or art.get("category") == "editorial" or art.get("source_type") == "editorial":
+            # Editorialele publicate automat ajung pe Facebook doar după ce le verifică George.
+            if art.get("reviewed_by"):
+                editorials.append(art)
         elif art.get("type") == "local":
             locals_.append(art)
         elif art.get("type") == "national":

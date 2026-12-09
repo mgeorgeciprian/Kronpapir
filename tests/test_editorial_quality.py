@@ -35,3 +35,40 @@ def test_draft_gets_fact_check_and_drops_inputs(monkeypatch):
     assert "_inputs" not in saved["art"]
     assert saved["art"]["fact_check"]["scor"] == 4
     assert "scor 4/10, 1 eroare" in saved["reason"]
+
+
+def test_good_editorial_is_published_automatically(monkeypatch):
+    import editorial.store as store
+    published = {}
+    monkeypatch.setattr(run_pipeline, "fact_check_editorial",
+                        lambda ed, inputs: {"scor": 8, "erori_blocante": [], "recomandari": [], "model": "m"})
+    monkeypatch.setattr(store, "_write_json_atomic", lambda path, data: published.update(path=path, art=data))
+    monkeypatch.setattr(store, "save_draft", lambda *a, **k: (_ for _ in ()).throw(AssertionError("ciornă")))
+    art = run_pipeline.save_editorial_draft({"title": "T", "content": "C", "_inputs": [_art(1, 1000)]})
+    assert art["status"] == "published" and art["auto_published"] is True
+    assert art["reviewed_by"] == "" and published["path"].parent == store.PROCESSED_DIR
+
+
+def test_editorial_with_errors_or_low_score_stays_draft(monkeypatch):
+    import editorial.store as store
+    for result in ({"scor": 9, "erori_blocante": [{"tip": "x"}]}, {"scor": 7, "erori_blocante": []}, None):
+        saved = {}
+        monkeypatch.setattr(run_pipeline, "fact_check_editorial", lambda ed, inputs, r=result: r)
+        monkeypatch.setattr(store, "save_draft", lambda art, reason="": saved.update(art=art) or art)
+        monkeypatch.setattr(store, "publish_editorial_automatic",
+                            lambda *a: (_ for _ in ()).throw(AssertionError("publicat")))
+        run_pipeline.save_editorial_draft({"title": "T", "content": "C", "_inputs": [_art(1, 1000)]})
+        assert saved["art"]["title"] == "T"
+
+
+def test_facebook_skips_unreviewed_editorials():
+    from social.facebook_poster import select_articles
+
+    class H:
+        def is_posted(self, _id):
+            return False
+    arts = [{"id": "e1", "is_editorial": True, "date": "2026-12-09", "reviewed_by": ""},
+            {"id": "l1", "type": "local", "date": "2026-12-09"}]
+    assert "editorial" not in select_articles(arts, H(), "editorial")
+    arts[0]["reviewed_by"] = "George"
+    assert select_articles(arts, H(), "editorial")["editorial"]["id"] == "e1"

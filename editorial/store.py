@@ -149,6 +149,34 @@ def publish_automatic(article: dict) -> dict:
     return article
 
 
+def publish_editorial_automatic(article: dict) -> dict:
+    """Publică direct un editorial care a trecut fact-check-ul: scor ≥ 8 și nicio eroare blocantă.
+
+    Excepție aprobată de George pe 09.12.2026: le citește dimineața și le șterge pe cele greșite.
+    Rămâne neverificat (fără reviewed_by), deci primește noindex până îl marchează George.
+    """
+    if article.get("source_type") != "editorial":
+        raise ValueError("publish_editorial_automatic e doar pentru editoriale.")
+    fc = article.get("fact_check") or {}
+    score = fc.get("scor")
+    if score is None or score < 8 or fc.get("erori_blocante"):
+        raise ValueError(f"Editorialul nu trece pragul de publicare automată: scor {score}, "
+                         f"{len(fc.get('erori_blocante') or [])} erori")
+    article = dict(article)
+    article.setdefault("id", str(uuid.uuid4()))
+    now = _now()
+    article["status"] = "published"
+    article.setdefault("date", now)
+    article["updated"] = now
+    article["reviewed_by"] = ""
+    article["reviewed_at"] = ""
+    article["auto_published"] = True
+    article.pop("draft_reason", None)
+    _write_json_atomic(PROCESSED_DIR / f"{_safe_id(article['id'])}.json", article)
+    logger.info(f"✅ Editorial publicat automat (scor {score}): {article.get('title', '')[:60]}")
+    return article
+
+
 def mark_reviewed(article: dict, reviewed_by: str) -> dict:
     """George a verificat un articol deja publicat: schimbă eticheta și dateModified."""
     if not reviewed_by:

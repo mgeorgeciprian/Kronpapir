@@ -87,17 +87,20 @@ def fact_check_editorial(editorial, inputs):
 
 
 def save_editorial_draft(editorial):
-    """Editorialele nu se publică niciodată automat: ajung în Ciorne, pentru George, cu fact-check-ul atașat."""
-    from editorial.store import save_draft
+    """Editorialul cu fact-check scor ≥ 8 și fără erori se publică automat (aprobat de George pe 09.12.2026,
+    le citește dimineața); restul ajung în Ciorne, cu fact-check-ul atașat."""
+    from editorial.store import save_draft, publish_editorial_automatic
     editorial = dict(editorial)
     inputs = editorial.pop('_inputs', None) or []
     editorial['source_type'] = 'editorial'
     editorial['author'] = 'Redacția KronPapir'
-    reason = 'Editorial: se publică doar după aprobarea editorului.'
+    reason = 'Editorial: nu a trecut pragul de publicare automată (scor ≥ 8, fără erori).'
     result = fact_check_editorial(editorial, inputs)
     if result:
         editorial['fact_check'] = {k: result.get(k) for k in ('scor', 'erori_blocante', 'recomandari', 'model')}
         errors = len(result.get('erori_blocante') or [])
+        if (result.get('scor') or 0) >= 8 and errors == 0:
+            return publish_editorial_automatic(editorial)
         reason += f" Fact-check automat: scor {result['scor']}/10, {errors} {'eroare' if errors == 1 else 'erori'}."
     else:
         reason += " Fact-check automat indisponibil: verifică faptele manual."
@@ -848,7 +851,7 @@ def run_web_server(host="0.0.0.0", port=5000, debug=False):
 def run_editorials():
     """Rulează agentul editorial — scrie 3 editoriale: național, internațional, tematic."""
     logger.info("=" * 60)
-    logger.info("📰 KronPapir.ro - Agent Editorial (ciorne pentru editor)")
+    logger.info("📰 KronPapir.ro - Agent Editorial (publicare automată la scor ≥ 8)")
     logger.info("=" * 60)
 
     api_key = os.environ.get("ANTHROPIC_API_KEY", "")
