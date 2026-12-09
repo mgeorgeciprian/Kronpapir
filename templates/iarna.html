@@ -1,0 +1,185 @@
+{% extends "base.html" %}
+{% block title %}{{ meta.title }} | KronPapir{% endblock %}
+{% block meta_description %}<meta name="description" content="{{ meta.description }}">{% endblock %}
+{% block canonical %}<link rel="canonical" href="{{ canonical }}">{% endblock %}
+{% block json_ld %}{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>{% endfor %}{% endblock %}
+{% block extra_css %}
+<style>
+  .ia-intro { color: var(--text-secondary); max-width: 68ch; margin-bottom: var(--space-md); }
+  .ia-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--space-lg); }
+  .ia-nav a { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; color: inherit; text-decoration: none; font-size: .9rem; }
+  .ia-nav a:hover, .ia-nav a.on { border-color: var(--primary); color: var(--primary); }
+  .ia-block { margin-bottom: var(--space-xl, 40px); }
+  .ia-block h2 { font-size: 1.3rem; margin-bottom: 4px; }
+  .ia-block h3 { font-size: 1.05rem; margin: 18px 0 6px; }
+  .ia-upd { font-size: .85rem; color: var(--text-secondary); margin: 0 0 10px; }
+  .ia-upd a, .ia-note a, .ia-list a, .ia-more a { color: var(--primary); }
+  .ia-note { font-size: .92rem; color: var(--text-secondary); max-width: 70ch; }
+  .ia-empty { padding: 10px 14px; border-left: 3px solid var(--border); background: var(--surface); max-width: 70ch; }
+  .ia-stale { padding: 10px 14px; border-left: 3px solid #b26a00; background: #fff6e5; color: #5c3b00; max-width: 70ch; }
+  .ia-list { list-style: none; padding: 0; margin: 0; }
+  .ia-list li { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .ia-meta { display: block; font-size: .85rem; color: var(--text-secondary); margin-top: 2px; }
+  .ia-code { display: inline-block; font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-right: 6px; vertical-align: 1px; }
+  .c-galben { background: #ffe066; color: #4a3b00; } .c-portocaliu { background: #ff9933; color: #3d1d00; } .c-roșu { background: #d62828; color: #fff; }
+  .c-info { background: #e7f1fb; color: #1d4f8a; } .c-activ { background: #d62828; color: #fff; } .c-gri { background: var(--surface); color: var(--text-secondary); border: 1px solid var(--border); }
+  .ia-table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  .ia-table th, .ia-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+  .ia-table th { font-size: .8rem; color: var(--text-secondary); font-weight: 600; }
+  .st-deschis { color: #1b7a32; font-weight: 700; } .st-inchis { color: var(--text-secondary); }
+  .ia-snow { display: flex; flex-wrap: wrap; gap: 10px; list-style: none; padding: 0; margin: 0; }
+  .ia-snow li { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; min-width: 150px; }
+  .ia-snow b { display: block; font-size: 1.3rem; }
+  .ia-more { margin-top: 8px; font-size: .95rem; }
+  @media (max-width: 640px) { .ia-table .opt { display: none; } }
+</style>
+{% endblock %}
+
+{% macro updated_line(src, label) -%}
+<p class="ia-upd">{% if src.updated %}Actualizat la {{ src.updated }}{% else %}Încă nu am citit sursa{% endif %} · Sursa: <a href="{{ src.url or '#' }}" rel="noopener nofollow" target="_blank">{{ src.name or label }}</a></p>
+{%- endmacro %}
+
+{% macro stale_box(src, what, link, link_text) -%}
+<p class="ia-stale">Nu avem date proaspete despre {{ what }}{% if src.updated %} (ultima citire reușită: {{ src.updated }}){% endif %}, așa că nu le afișăm pe cele vechi. Verifică direct la sursă: <a href="{{ link }}" rel="noopener nofollow" target="_blank">{{ link_text }}</a>.</p>
+{%- endmacro %}
+
+{% macro warning_row(w) -%}
+<li>{% if w.code %}<span class="ia-code c-{{ w.code }}">Cod {{ w.code }}</span>{% else %}<span class="ia-code c-info">Informare</span>{% endif %}<strong>{{ w.type_name or 'Avertizare ANM' }}</strong>{% if w.areas %}: {{ w.areas|join(', ') }}{% endif %}
+<span class="ia-meta">{% set parts = [] %}{% if w.phenomena %}{% set _ = parts.append(w.phenomena|join(', ')) %}{% endif %}{% if w.max_gust_kmh %}{% set _ = parts.append(('în zonele cu cod ' ~ w.code ~ ', ' if w.kind == 'avertizare' and w.code else '') ~ 'rafale de până la ' ~ w.max_gust_kmh ~ ' km/h') %}{% endif %}{% if w.interval %}{% set _ = parts.append(w.interval) %}{% elif w.start and w.expires %}{% set _ = parts.append(iarna_dt(w.start) ~ ' – ' ~ iarna_dt(w.expires)[-5:]) %}{% elif w.expires %}{% set _ = parts.append('până la ' ~ iarna_dt(w.expires)) %}{% endif %}{{ parts|join(' · ') }} · <a href="{{ w.link }}" rel="noopener nofollow" target="_blank">mesajul ANM</a></span></li>
+{%- endmacro %}
+
+{% macro road_row(r, active=False) -%}
+<li>{% if active %}<span class="ia-code c-activ">Activ</span>{% elif r.status == 'inactiv' %}<span class="ia-code c-gri">Încheiat</span>{% endif %}<a href="{{ r.source_url }}" rel="noopener nofollow" target="_blank">{{ r.title }}</a>
+<span class="ia-meta">{% if r.published %}{{ iarna_dt(r.published) }}{% endif %}{% if r.roads %} · {{ r.roads|join(', ') }}{% endif %}{% if r.summary %} · {{ r.summary }}{% endif %}</span></li>
+{%- endmacro %}
+
+{% macro block_warnings(full) -%}
+{% set b = v.warnings %}
+<section class="ia-block" id="avertizari" aria-labelledby="h-avertizari">
+  <h2 id="h-avertizari">{% if full %}Avertizări valabile acum{% else %}Avertizări meteo ANM pentru județul Brașov{% endif %}</h2>
+  {{ updated_line(b.source, 'ANM') }}
+  {% if not b.source.fresh %}
+    {{ stale_box(b.source, 'avertizările ANM', 'https://www.meteoromania.ro/avertizari/', 'meteoromania.ro/avertizari') }}
+  {% elif b['items'] %}
+    <ul class="ia-list">{% for w in b['items'] %}{{ warning_row(w) }}{% endfor %}</ul>
+  {% else %}
+    <p class="ia-empty">ANM nu are acum nicio avertizare (cod galben, portocaliu sau roșu) care să privească județul Brașov.</p>
+  {% endif %}
+  {% if b.source.fresh and b.national %}
+    <h3>Informări ANM la nivel național</h3>
+    <p class="ia-note">Informările nu au hartă pe județe, deci nu putem spune dacă privesc și Brașovul. Citește textul ANM.</p>
+    <ul class="ia-list">{% for w in b.national %}{{ warning_row(w) }}{% endfor %}</ul>
+  {% endif %}
+  {% if full %}
+    <p class="ia-note">Codurile vin din harta pe județe și zone a fiecărei avertizări ANM („tot județul” sau o zonă din județ, de exemplu zona de munte de peste 1400 m). Fenomenele sunt cuvintele-cheie din textul ANM; mesajul întreg, cu harta, e pe site-ul ANM.</p>
+    {% if b.ended %}
+    <h3>Avertizări încheiate în ultimele 7 zile</h3>
+    <ul class="ia-list">{% for w in b.ended %}{{ warning_row(w) }}{% endfor %}</ul>
+    {% endif %}
+  {% else %}
+    <p class="ia-more"><a href="{{ hub_path }}/{{ pages.avertizari.slug }}">Toate avertizările și cele încheiate recent →</a></p>
+  {% endif %}
+</section>
+{%- endmacro %}
+
+{% macro block_roads(full) -%}
+{% set b = v.roads %}
+<section class="ia-block" id="drumuri" aria-labelledby="h-drumuri">
+  <h2 id="h-drumuri">{% if full %}Ce semnalează acum Poliția Română{% else %}Drumuri închise sau îngreunate în județ{% endif %}</h2>
+  {{ updated_line(b.source, 'Poliția Română, INFOTRAFIC') }}
+  {% if not b.source.fresh %}
+    {{ stale_box(b.source, 'drumurile din județ', 'https://politiaromana.ro/ro/info-trafic', 'politiaromana.ro/ro/info-trafic') }}
+  {% else %}
+    {% if b.active %}
+      <ul class="ia-list">{% for r in b.active %}{{ road_row(r, True) }}{% endfor %}</ul>
+    {% else %}
+      <p class="ia-empty">Centrul INFOTRAFIC nu are acum anunțuri active despre drumuri închise sau îngreunate în județul Brașov.</p>
+    {% endif %}
+    {% if b.recent %}
+      <h3>Anunțuri din ultimele 72 de ore</h3>
+      <ul class="ia-list">{% for r in (b.recent if full else b.recent[:5]) %}{{ road_row(r) }}{% endfor %}</ul>
+    {% endif %}
+  {% endif %}
+  {% if full %}
+    <p class="ia-note">Luăm anunțurile Centrului INFOTRAFIC care numesc județul Brașov sau o localitate din județ. Un anunț marcat „Activ” de Poliție, dar mai vechi de 24 de ore, apare la „ultimele 72 de ore”, nu ca problemă actuală. Înainte de drum, verifică și <a href="https://politiaromana.ro/ro/info-trafic" rel="noopener nofollow" target="_blank">pagina INFOTRAFIC</a>.</p>
+    {% if b.older %}
+    <h3>Mai vechi, din ultimele 7 zile</h3>
+    <ul class="ia-list">{% for r in b.older %}{{ road_row(r) }}{% endfor %}</ul>
+    {% endif %}
+  {% else %}
+    <p class="ia-more"><a href="{{ hub_path }}/{{ pages.drumuri.slug }}">Toate anunțurile de trafic din județ →</a></p>
+  {% endif %}
+</section>
+{%- endmacro %}
+
+{% macro block_ski(full) -%}
+{% set b = v.ski %}
+<section class="ia-block" id="partii" aria-labelledby="h-partii">
+  <h2 id="h-partii">{% if full %}Instalațiile din Poiana Brașov{% else %}Pârtii: ce funcționează în Poiana Brașov{% endif %}</h2>
+  {% if not b.season %}
+    <p class="ia-empty">Sezonul de schi nu e în desfășurare: pe această pagină urmărim instalațiile între 15 noiembrie și 15 aprilie. Programul de vară al telecabinelor e pe <a href="https://www.discoverpoiana.ro/ro/instalatii-poiana-brasov" rel="noopener nofollow" target="_blank">site-ul operatorului</a>.</p>
+  {% else %}
+    {{ updated_line(b.source, 'Ana Teleferic') }}
+    {% if not b.source.fresh %}
+      {{ stale_box(b.source, 'instalațiile din Poiana Brașov', 'https://www.discoverpoiana.ro/ro/instalatii-poiana-brasov', 'discoverpoiana.ro') }}
+    {% elif b.lifts %}
+      <p><strong>{{ b.open|length }} din {{ b.lifts|length }} instalații</strong> apar deschise pe site-ul operatorului{% if b.open %}: {{ b.open|map(attribute='name')|join(', ') }}{% endif %}.</p>
+      <table class="ia-table">
+        <thead><tr><th>Instalația</th><th>Stare</th><th>Orar</th><th class="opt">Sus la</th><th class="opt">Lungime</th></tr></thead>
+        <tbody>{% for l in b.lifts %}
+          <tr><td>{{ l.name }}</td><td class="{{ 'st-deschis' if l.status == 'deschis' else 'st-inchis' }}">{{ l.status or 'nespecificat' }}</td><td>{{ l.hours or '–' }}</td><td class="opt">{{ (l.top_altitude_m ~ ' m') if l.top_altitude_m else '–' }}</td><td class="opt">{{ (l.length_m ~ ' m') if l.length_m else '–' }}</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      <p class="ia-note">Operatorul publică starea instalațiilor, nu și a pârtiilor, și nu spune la ce oră a actualizat-o; ora de mai sus e cea la care am citit noi pagina.</p>
+    {% endif %}
+    <h3>Stratul de zăpadă măsurat de ANM</h3>
+    {% if not b.snow_source.fresh %}
+      {{ stale_box(b.snow_source, 'stratul de zăpadă', 'https://www.meteoromania.ro/', 'meteoromania.ro') }}
+    {% elif b.snow %}
+      <ul class="ia-snow">{% for s in b.snow %}<li>{{ s.station }}<b>{{ s.snow_cm }} cm</b><span class="ia-meta">{% if s.observed_at %}{{ iarna_day(s.observed_at) }}{% if s.snow_hour is not none %}, ora {{ s.snow_hour }}{% endif %}{% endif %}{% if s.temp_c is not none %} · acum {{ ('%.1f'|format(s.temp_c)).replace('.', ',').replace('-', '−') }} °C{% endif %}</span></li>{% endfor %}</ul>
+      <p class="ia-upd">Sursa: <a href="https://www.meteoromania.ro/" rel="noopener nofollow" target="_blank">ANM, stațiile meteo</a> · citit la {{ b.snow_source.updated }}. Stațiile măsoară zăpada în localitate, nu pe pârtie.</p>
+    {% else %}
+      <p class="ia-empty">Stațiile ANM din județ nu raportează acum strat de zăpadă.</p>
+    {% endif %}
+    <h3>Predeal, Bunloc, Pârâul Rece</h3>
+    <p class="ia-note">Nu am găsit o sursă oficială care să publice zilnic starea pârtiilor din Predeal (Clăbucet), Bunloc (Săcele) și Pârâul Rece, așa că nu afișăm informații neconfirmate despre ele. Le adăugăm când operatorii sau primăriile vor publica starea online.</p>
+  {% endif %}
+  {% if not full %}<p class="ia-more"><a href="{{ hub_path }}/{{ pages.partii.slug }}">Instalațiile și zăpada, pe larg →</a></p>{% endif %}
+</section>
+{%- endmacro %}
+
+{% block content %}
+<div class="main-container" style="display:block"><section class="section">
+  <h1 class="section-title">{{ meta.h1 }}</h1>
+  {% if not kind %}
+  <p class="ia-intro">Ce trebuie să știi azi, {{ v.today }}, despre iarna din județul Brașov: dacă ANM a dat cod de ninsoare, viscol sau ger, ce drumuri sunt închise ori îngreunate și ce instalații funcționează în Poiana Brașov. Citim sursele oficiale de mai multe ori pe zi; la fiecare bloc scrie când l-am actualizat, iar datele vechi nu le mai afișăm.</p>
+  {% elif kind == 'partii' %}
+  <p class="ia-intro">Starea telecabinelor, telescaunelor și teleschiurilor din Poiana Brașov, așa cum o publică operatorul lor, plus stratul de zăpadă măsurat de stațiile ANM din județ. Verifică și la casele de bilete înainte să urci: starea se poate schimba în timpul zilei.</p>
+  {% elif kind == 'avertizari' %}
+  <p class="ia-intro">Avertizările Administrației Naționale de Meteorologie care cuprind județul Brașov sau o zonă din el: codul, unde se aplică, ce fenomene anunță și cât țin. Pentru textul complet și hartă, deschide mesajul ANM.</p>
+  {% else %}
+  <p class="ia-intro">Drumurile din județul Brașov pe care Poliția Română anunță circulație oprită, îngreunată sau deviată (DN 1, DN 1A, DN 73, DN 73A, DN 7C Transfăgărășan, DN 13, DN 11 și celelalte), cu ora anunțului și link la comunicatul INFOTRAFIC.</p>
+  {% endif %}
+
+  <nav class="ia-nav" aria-label="Iarna în Brașov">
+    <a href="{{ hub_path }}"{% if not kind %} class="on" aria-current="page"{% endif %}>Toate</a>
+    {% for k, p in pages.items() %}<a href="{{ hub_path }}/{{ p.slug }}"{% if kind == k %} class="on" aria-current="page"{% endif %}>{{ {'partii': 'Pârtii Poiana Brașov', 'avertizari': 'Avertizări ANM', 'drumuri': 'Drumuri'}[k] }}</a>{% endfor %}
+  </nav>
+
+  {% if not v.has_data %}
+    <p class="ia-stale">Încă nu avem date pentru această pagină. Până atunci: <a href="https://www.meteoromania.ro/avertizari/" rel="noopener nofollow" target="_blank">avertizările ANM</a>, <a href="https://politiaromana.ro/ro/info-trafic" rel="noopener nofollow" target="_blank">INFOTRAFIC</a>, <a href="https://www.discoverpoiana.ro/ro/instalatii-poiana-brasov" rel="noopener nofollow" target="_blank">instalațiile din Poiana Brașov</a>.</p>
+  {% elif not kind %}
+    {{ block_warnings(False) }}
+    {{ block_roads(False) }}
+    {{ block_ski(False) }}
+  {% elif kind == 'avertizari' %}
+    {{ block_warnings(True) }}
+  {% elif kind == 'drumuri' %}
+    {{ block_roads(True) }}
+  {% else %}
+    {{ block_ski(True) }}
+  {% endif %}
+
+  <p class="ia-note">Datele sunt preluate automat de Redacția AI KronPapir din sursele oficiale de mai sus, fiecare cu link la original. Nu completăm nimic din alte surse: ce nu publică sursa oficială nu apare aici.</p>
+</section></div>
+{% endblock %}
