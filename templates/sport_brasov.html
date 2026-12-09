@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% set page_title = "Sport Brașov: Corona Brașov la hochei, program, rezultate și clasament" %}
+{% block title %}Corona Brașov hochei: program, rezultate și clasament | Sport Brașov | KronPapir{% endblock %}
+{% block meta_description %}<meta name="description" content="Programul, rezultatele și clasamentul CSM Corona Brașov în Campionatul Național de hochei pe gheață{% if standings %}: locul {% for r in standings if r.is_team %}{{ r.pos }}, {{ r.p }}{{ de(r.p) }} puncte{% endfor %}{% endif %}. Date de la Federația Română de Hochei pe Gheață.">{% endblock %}
+{% block robots %}<meta name="robots" content="index, follow">{% endblock %}
+{% block canonical %}<link rel="canonical" href="https://kronpapir.ro{{ page_path }}">{% endblock %}
+{% block og_tags %}
+<meta property="og:title" content="{{ page_title }}">
+<meta property="og:description" content="Când joacă Corona Brașov, cum s-au terminat meciurile și pe ce loc e în campionat.">
+<meta property="og:url" content="https://kronpapir.ro{{ page_path }}">
+{% endblock %}
+{% block json_ld %}{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>{% endfor %}{% endblock %}
+{% block extra_css %}{% include "_data_css.html" %}{% endblock %}
+{% macro team(n) %}{% set n2 = site_names.get(n, n) %}{% if n == 'CSM Corona Brasov' %}<b>{{ n2 }}</b>{% else %}{{ n2 }}{% endif %}{% endmacro %}
+{% block content %}
+<div class="main-container" style="display:block">
+  <div>
+    <section class="section">
+      <div class="dp-hero">
+        <p class="kicker">Sport Brașov · Hochei pe gheață</p>
+        <h1>CSM Corona Brașov: program, rezultate și clasament</h1>
+        {% if data %}
+        <div class="dp-stats">
+          {% for r in standings if r.is_team %}<div><b>Locul {{ r.pos }}</b><span>în campionat, {{ r.p }}{{ de(r.p) }} puncte din {{ r.gp }} meciuri</span></div>{% endfor %}
+          {% if record %}<div><b>{{ record.V }}–{{ record.I }}</b><span>victorii–înfrângeri în meciurile jucate</span></div>{% endif %}
+          {% if upcoming %}<div><b>{{ upcoming[0].date[8:10] }}.{{ upcoming[0].date[5:7] }}</b><span>următorul meci, cu {{ upcoming[0].opponent }}</span></div>{% endif %}
+        </div>
+        <p class="sub">Sursa: <a href="{{ data.source_url }}" rel="noopener" target="_blank">icehockey.ro</a>, sistemul de competiții al Federației Române de Hochei pe Gheață. Actualizat {{ data.updated[8:10] }}.{{ data.updated[5:7] }}.{{ data.updated[:4] }}, ora {{ data.updated[11:16] }}.</p>
+        {% else %}
+        <p class="sub">Programul nu este încă disponibil.</p>
+        {% endif %}
+      </div>
+    </section>
+    {% if data %}
+    {% if upcoming %}
+    <section class="dp-section" id="program">
+      <h2>Următoarele meciuri</h2>
+      <p class="lead">{{ data.competition }}. Unde ora nu e anunțată de federație, scriem doar data.</p>
+      <div class="dp-wrap"><table class="dp-table">
+        <thead><tr><th>Data</th><th>Ora</th><th>Meci</th><th>Patinoar</th><th>Faza</th></tr></thead>
+        <tbody>{% for m in upcoming %}<tr><td>{{ day_label(m.date) }}</td><td>{{ m.start[11:16] if m.start else 'neanunțată' }}</td><td>{{ team(m.home) }} – {{ team(m.away) }}</td><td>{{ site_names.get(m.venue, m.venue) if m.venue else '–' }}</td><td>{{ m.phase or '–' }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    {% endif %}
+    {% if played %}
+    <section class="dp-section" id="rezultate">
+      <h2>Rezultate</h2>
+      <div class="dp-wrap"><table class="dp-table">
+        <thead><tr><th>Data</th><th>Meci</th><th class="n">Scor</th><th></th><th>Detalii</th></tr></thead>
+        <tbody>{% for m in played %}<tr><td>{{ day_label(m.date) }}</td><td>{{ team(m.home) }} – {{ team(m.away) }}</td><td class="n">{{ m.home_score }}–{{ m.away_score }}</td><td>{% if m.result == 'V' %}<span class="dp-badge win">victorie</span>{% elif m.result == 'I' %}<span class="dp-badge loss">înfrângere</span>{% endif %}</td><td>{% if m.url %}<a href="{{ m.url }}" rel="noopener" target="_blank">fișa meciului</a>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <p class="dp-note">Scorul e cel final, inclusiv prelungirile și loviturile de departajare, așa cum îl publică federația.</p>
+    </section>
+    {% endif %}
+    {% if standings %}
+    <section class="dp-section" id="clasament">
+      <h2>Clasament</h2>
+      <p class="lead">Ordinea e cea de pe site-ul federației: puncte, apoi meciurile directe, golaveraj și goluri marcate.</p>
+      <div class="dp-wrap"><table class="dp-table">
+        <thead><tr><th>#</th><th>Echipa</th><th class="n" title="meciuri jucate">M</th><th class="n" title="victorii">V</th><th class="n" title="victorii după prelungiri">VP</th><th class="n" title="victorii la lovituri de departajare">VD</th><th class="n" title="înfrângeri după prelungiri">ÎP</th><th class="n" title="înfrângeri la lovituri de departajare">ÎD</th><th class="n" title="înfrângeri">Î</th><th class="n">Goluri</th><th class="n">Golaveraj</th><th class="n">Puncte</th></tr></thead>
+        <tbody>{% for r in standings %}<tr{% if r.is_team %} class="hi"{% endif %}><td>{{ r.pos }}</td><td>{{ r.team }}</td><td class="n">{{ r.gp }}</td><td class="n">{{ r.w }}</td><td class="n">{{ r.otw }}</td><td class="n">{{ r.psw }}</td><td class="n">{{ r.otl }}</td><td class="n">{{ r.psl }}</td><td class="n">{{ r.l }}</td><td class="n">{{ r.gf }}:{{ r.ga }}</td><td class="n">{{ r.gd }}</td><td class="n">{{ r.p }}</td></tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+    {% endif %}
+    <section class="dp-section">
+      <h2>Despre date</h2>
+      <p class="dp-note">Toate cifrele sunt copiate din <a href="{{ data.source_url }}" rel="noopener" target="_blank">sistemul de competiții al FRHG</a> și se actualizează zilnic. Pentru fotbal (FC Brașov, SR Brașov) nu există încă o sursă oficială pe care s-o putem citi automat; nu publicăm rezultate din surse neoficiale.</p>
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
