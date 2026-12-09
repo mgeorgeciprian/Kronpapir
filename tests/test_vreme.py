@@ -76,7 +76,7 @@ class ParseTests(unittest.TestCase):
     def test_anm_station(self):
         d = vreme.parse_anm(anm_raw())
         self.assertEqual(d["temp_c"], -4.0)
-        self.assertEqual(d["sky"], "Cer partial noros")
+        self.assertEqual(d["sky"], "Cer parțial noros")
         self.assertIsNone(d["phenomenon"])
         self.assertEqual((d["wind_ms"], d["humidity"], d["snow_cm"]), (2.0, 78.0, 2.0))
         self.assertEqual(d["observed_at"], "2026-12-09T23:00")

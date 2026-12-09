@@ -1,0 +1,14 @@
+{# Banda „Azi în Brașov” din capul primei pagini (date: web/azi.py, stil: .az-* în style.css). #}
+{% if azi %}
+<nav class="az-strip" aria-label="Azi în Brașov">
+  <span class="az-head">Azi în<br>Brașov</span>
+  <ul>
+    {% for t in azi %}
+    <li><a class="az-tile {{ t.tone }}" href="{{ t.href }}" data-az="{{ t.key }}">
+      <span class="az-ico" aria-hidden="true">{{ t.icon }}</span>
+      <span class="az-txt"><small>{{ t.label }}</small><b>{{ t.value }}</b>{% if t.sub %}<em>{{ t.sub }}</em>{% endif %}</span>
+    </a></li>
+    {% endfor %}
+  </ul>
+</nav>
+{% endif %}

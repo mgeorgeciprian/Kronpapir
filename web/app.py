@@ -36,6 +36,7 @@ from web import autorizatii as autorizatii_web  # noqa: E402
 from web import posturi as posturi_web  # noqa: E402
 from web import iarna as iarna_web  # noqa: E402
 from web import vreme as vreme_web  # noqa: E402
+from web import azi as azi_web  # noqa: E402
 from web import imobiliare as imobiliare_web  # noqa: E402
 from web import sport as sport_web  # noqa: E402
 from web import educatie as educatie_web  # noqa: E402
@@ -615,6 +616,7 @@ def index():
     featured = local_articles[0] if local_articles else None
     latest = local_articles[1:7] if len(local_articles) > 1 else []
     most_read = local_articles[7:10] if len(local_articles) > 7 else []
+    winter = iarna_web.home_box()
 
     return render_template(
         'index.html',
@@ -624,7 +626,8 @@ def index():
         editorials=editorial_articles,
         most_read=most_read,
         primaria=business_web.primaria_sidebar(),
-        winter=iarna_web.home_box(),
+        winter=winter,
+        azi=azi_web.strip(meteo=vreme_web.widget(), winter=winter),
         categories=CATEGORIES,
         adsense_enabled=ADSENSE_ENABLED,
         adsense_client_id=ADSENSE_CLIENT_ID
@@ -2285,6 +2288,8 @@ sport_web.register(app)
 educatie_web.register(app)
 # Iarna în Brașov: pârtii, avertizări ANM, drumuri (web/iarna.py)
 iarna_web.register(app, CATEGORIES)
+# Vremea în Brașov: pagina /vremea-brasov (web/vreme.py)
+vreme_web.register(app)
 
 
 # ============================================================
@@ -2503,6 +2508,10 @@ def _sitemap_page_entries():
         pass
     try:
         entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in iarna_web.sitemap_entries()]
+    except Exception:
+        pass
+    try:
+        entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in vreme_web.sitemap_entries()]
     except Exception:
         pass
     try:

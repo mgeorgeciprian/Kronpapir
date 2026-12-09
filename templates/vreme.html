@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block title %}{{ meta.title }} | KronPapir{% endblock %}
+{% block meta_description %}<meta name="description" content="{{ meta.description }}">{% endblock %}
+{% block canonical %}<link rel="canonical" href="{{ canonical }}">{% endblock %}
+{% block json_ld %}{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>{% endfor %}{% endblock %}
+{% block extra_css %}
+<style>
+  .vr-hero { border-radius: var(--radius-lg); padding: 24px 26px; margin-bottom: var(--space-lg); color: #f5f1e8;
+    background: linear-gradient(160deg, #16263a 0%, #1f3b4d 55%, #2b4f63 100%); }
+  .vr-kicker { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: #c9e2f0; margin: 0 0 6px; }
+  .vr-hero h1 { font-family: var(--font-serif); font-size: clamp(1.5rem, 3.4vw, 2.1rem); margin: 0 0 16px; color: #fff; }
+  .vr-now { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
+  .vr-now .ico { font-size: 3.2rem; line-height: 1; }
+  .vr-now .t { font-size: 3.4rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .vr-now .d { font-size: 1.1rem; }
+  .vr-now .d small { display: block; color: #c9e2f0; font-size: .85rem; margin-top: 4px; }
+  .vr-facts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .vr-facts span { padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); font-size: .88rem; }
+  .vr-alert { display: block; margin: 0 0 var(--space-lg); padding: 12px 16px; border-radius: var(--radius-lg); font-weight: 700; text-decoration: none; }
+  .vr-alert.c-galben { background: #ffe066; color: #4a3b00; } .vr-alert.c-portocaliu { background: #ff9933; color: #3d1d00; } .vr-alert.c-roșu { background: #d62828; color: #fff; }
+  .vr-block { margin-bottom: var(--space-lg); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 20px; }
+  .vr-block h2 { font-size: 1.25rem; margin: 0 0 12px; }
+  .vr-hours { list-style: none; display: flex; gap: 8px; overflow-x: auto; padding: 0 0 8px; margin: 0; scroll-snap-type: x proximity; }
+  .vr-hours li { flex: none; width: 66px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 8px 4px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--background); font-size: .8rem; }
+  .vr-hours li.day { border-color: var(--primary); }
+  .vr-hours li .h { color: var(--text-secondary); }
+  .vr-hours li i { font-style: normal; font-size: 1.3rem; }
+  .vr-hours li b { font-size: 1rem; font-variant-numeric: tabular-nums; }
+  .vr-hours li .p { color: #2563a8; min-height: 1em; }
+  .vr-days { list-style: none; padding: 0; margin: 0; }
+  .vr-days li { display: grid; grid-template-columns: 110px 34px 1fr 120px; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border); }
+  .vr-days li:first-child { border-top: 0; }
+  .vr-days .n b { display: block; } .vr-days .n small { color: var(--text-secondary); font-size: .8rem; }
+  .vr-days i { font-style: normal; font-size: 1.4rem; text-align: center; }
+  .vr-range { position: relative; height: 8px; border-radius: 4px; background: var(--background); }
+  .vr-range span { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: linear-gradient(90deg, #5aa0d8, #f0a040); }
+  .vr-days .tt { text-align: right; font-variant-numeric: tabular-nums; }
+  .vr-days .tt small { color: var(--text-secondary); margin-left: 6px; }
+  .vr-days .pp { display: block; font-size: .78rem; color: #2563a8; }
+  .vr-air { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .vr-air .dot { width: 54px; height: 54px; border-radius: 50%; flex: none; }
+  .vr-air .lbl { font-size: 1.3rem; font-weight: 700; }
+  .vr-eaqi { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: .85rem; }
+  .vr-eaqi th, .vr-eaqi td { text-align: left; padding: 5px 8px; border-top: 1px solid var(--border); }
+  .vr-eaqi td:first-child span { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+  .vr-note { font-size: .9rem; color: var(--text-secondary); max-width: 72ch; }
+  .vr-note a, .vr-links a { color: var(--primary); }
+  .vr-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+  .vr-links a { display: block; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); text-decoration: none; font-weight: 600; }
+  .vr-links a small { display: block; font-weight: 400; color: var(--text-secondary); }
+  @media (max-width: 600px) { .vr-days li { grid-template-columns: 86px 28px 1fr 92px; gap: 6px; } .vr-now .t { font-size: 2.8rem; } }
+</style>
+{% endblock %}
+{% block content %}
+<div class="main-container" style="display:block"><section class="section vr-page" style="max-width: 920px">
+  <section class="vr-hero">
+    <p class="vr-kicker">Brașov · actualizat la 10 minute</p>
+    <h1>Vremea în Brașov</h1>
+    {% if w and w.now %}{% set n = w.now %}
+    <div class="vr-now">
+      <span class="ico" aria-hidden="true">{{ n.icon }}</span>
+      <span class="t">{{ n.temp }}°C</span>
+      <span class="d">{{ n.desc or '' }}
+        <small>{% if n.by == 'anm' %}Măsurat la stația ANM Brașov-Ghimbav, ora {{ n.at }}{% else %}Estimare MET Norway pentru ora {{ n.at }}{% endif %}</small>
+      </span>
+    </div>
+    <div class="vr-facts">
+      {% if n.wind_kmh is not none %}<span>💨 Vânt {{ n.wind_kmh }} km/h</span>{% endif %}
+      {% if n.humidity is not none %}<span>💧 Umiditate {{ n.humidity }}%</span>{% endif %}
+      {% if n.snow_cm %}<span>❄️ Zăpadă {{ n.snow_cm }} cm</span>{% endif %}
+      {% if w.days %}<span>Mâine: {{ w.days[0].max }}° / {{ w.days[0].min }}°</span>{% endif %}
+      {% if w.air %}<span>🌿 Aer: {{ w.air.label }}</span>{% endif %}
+    </div>
+    {% else %}
+    <p>Nu avem date proaspete acum. Vezi <a href="https://www.meteoromania.ro/" style="color:#fff">meteoromania.ro</a>.</p>
+    {% endif %}
+  </section>
+
+  {% if w and w.warning %}
+  <a class="vr-alert c-{{ w.warning.code }}" href="{{ w.warning.path }}">⚠️ Avertizare ANM cod {{ w.warning.code }} pentru județul Brașov: vezi textul oficial →</a>
+  {% endif %}
+
+  {% if w and w.hours %}
+  <section class="vr-block">
+    <h2>Următoarele 24 de ore</h2>
+    <ul class="vr-hours">
+      {% for h in w.hours %}
+      <li class="{{ 'day' if h.time == '00:00' }}" title="{{ h.desc or '' }}{% if h.wind_kmh is not none %}, vânt {{ h.wind_kmh }} km/h{% endif %}">
+        <span class="h">{{ 'Mâine' if h.time == '00:00' else h.time }}</span><i aria-hidden="true">{{ h.icon }}</i><b>{{ h.temp }}°</b>
+        <span class="p">{% if h.precip >= 0.1 %}{{ h.precip }} mm{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if w and w.days %}
+  {% set lo = w.days|map(attribute='min')|min %}{% set hi = w.days|map(attribute='max')|max %}{% set span = [hi - lo, 1]|max %}
+  <section class="vr-block">
+    <h2>Prognoza pe {{ w.days|length }} zile</h2>
+    <ul class="vr-days">
+      {% for d in w.days %}
+      <li title="{{ d.desc or '' }}">
+        <span class="n"><b>{{ 'Mâine' if loop.first and d.name == 'Mâine' else d.weekday|capitalize }}</b><small>{{ d.date }}</small></span>
+        <i aria-hidden="true">{{ d.icon }}</i>
+        <span class="vr-range" aria-hidden="true"><span style="left: {{ ((d.min - lo) / span * 100)|round(1) }}%; right: {{ ((hi - d.max) / span * 100)|round(1) }}%"></span></span>
+        <span class="tt"><b>{{ d.max }}°</b><small>{{ d.min }}°</small>{% if d.precip >= 0.5 %}<span class="pp">{{ d.precip }} mm</span>{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if w and w.air %}{% set a = w.air %}
+  <section class="vr-block" id="aer">
+    <h2>Calitatea aerului în Brașov</h2>
+    <div class="vr-air">
+      <span class="dot" style="background: {{ a.color }}"></span>
+      <div><span class="lbl">{{ a.label }}</span><br>
+        PM2.5: <b>{{ a.pm25 }}</b> µg/m³ · PM10: <b>{{ a.pm10 }}</b> µg/m³<br>
+        <small class="vr-note">Mediana a {{ a.sensors }} {{ 'senzor' if a.sensors == 1 else 'senzori' }} de exterior din oraș, ora {{ a.measured_at[11:16] }}.</small></div>
+    </div>
+    <table class="vr-eaqi">
+      <tr><th>Clasa (indicele european)</th><th>PM2.5 µg/m³</th><th>PM10 µg/m³</th></tr>
+      {% for label, color, pm25, pm10 in eaqi %}<tr><td><span style="background: {{ color }}"></span>{{ label }}</td><td>{{ pm25 }}</td><td>{{ pm10 }}</td></tr>{% endfor %}
+    </table>
+    <p class="vr-note">Senzorii rețelei civice Sensor.Community sunt ieftini: valorile sunt orientative și cresc artificial la umezeală mare (ceață, ploaie). Clasa o calculăm noi după pragurile orare ale indicelui european al Agenției Europene de Mediu. Măsurătorile oficiale ale stațiilor din Brașov sunt pe <a href="https://www.calitateaer.ro/public/monitoring-page/quality-indices-page/?__locale=ro" target="_blank" rel="noopener">calitateaer.ro</a>.</p>
+  </section>
+  {% endif %}
+
+  <section class="vr-block">
+    <h2>Tot pentru azi în Brașov</h2>
+    <div class="vr-links">
+      <a href="/iarna-brasov">❄️ Iarna în Brașov<small>pârtiile din Poiana, drumurile, zăpada la munte</small></a>
+      <a href="/iarna-brasov/autobuz-20-poiana-brasov">🚌 Autobuzul 20 spre Poiana<small>următoarele plecări</small></a>
+      <a href="/iarna-brasov/avertizari-meteo">⚠️ Avertizări meteo ANM<small>textul oficial, codul și intervalul</small></a>
+      <a href="/avarii-brasov">🔧 Avarii apă, curent, gaz<small>întreruperile anunțate azi</small></a>
+    </div>
+  </section>
+
+  {% if w %}
+  <p class="vr-note">Date: {% for s in w.sources %}<a href="{{ s.link }}" target="_blank" rel="noopener">{{ s.label }}</a>{{ '; ' if not loop.last }}{% endfor %}. Prognoza: Institutul Meteorologic Norvegian (MET Norway), licență CC BY 4.0. Calitatea aerului: © contribuitorii Sensor.Community, licență ODbL.</p>
+  {% endif %}
+</section></div>
+{% endblock %}

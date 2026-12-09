@@ -105,6 +105,17 @@ def _clean(s):
     return " ".join(str(s or "").replace("&nbsp;", " ").split())
 
 
+# ANM scrie fără diacritice; corectăm cuvintele care apar în nebulozitate și fenomene.
+DIACRITICE = {"si": "și", "partial": "parțial", "ceata": "ceață", "lapovita": "lapoviță", "burnita": "burniță", "aversa": "aversă",
+              "averse": "averse", "slaba": "slabă", "slabe": "slabe", "puternica": "puternică", "chiciura": "chiciură",
+              "bruma": "brumă", "ninsoare": "ninsoare", "descarcari": "descărcări", "electrice": "electrice",
+              "grindina": "grindină", "zapada": "zăpadă", "viscolita": "viscolită", "acoperit": "acoperit"}
+
+
+def diacritice(text):
+    return " ".join(DIACRITICE.get(w.lower(), w) if w.islower() else w for w in text.split()) if text else text
+
+
 def parse_anm(raw, station=ANM_STATION):
     """Observația de la stația ANM; None dacă stația lipsește din răspuns."""
     for feat in json.loads(raw).get("features") or []:
@@ -124,8 +135,8 @@ def parse_anm(raw, station=ANM_STATION):
         snow = _clean(p.get("zapada"))
         return {
             "temp_c": None if "indisponibil" in str(temp) else _num(temp),
-            "sky": sky.capitalize() if sky and "indisponibil" not in sky else None,
-            "phenomenon": phen.capitalize() if phen and "indisponibil" not in phen else None,
+            "sky": diacritice(sky.lower()).capitalize() if sky and "indisponibil" not in sky else None,
+            "phenomenon": diacritice(phen.lower()).capitalize() if phen and "indisponibil" not in phen else None,
             "wind_ms": _num(wind) if wind and "indisponibil" not in wind else None,
             "humidity": _num(p.get("umezeala")),
             "snow_cm": _num(snow) if snow and "indisponibil" not in snow else None,
@@ -134,7 +145,7 @@ def parse_anm(raw, station=ANM_STATION):
     return None
 
 
-def parse_met(raw, days=3, keep_hours=30):
+def parse_met(raw, days=7, keep_hours=30):
     """Prognoza MET: primele `keep_hours` ore (ora curentă și următoarele le alege caseta la afișare)
     și următoarele zile complete (min/max, simbolul dimineții, precipitațiile)."""
     series = json.loads(raw)["properties"]["timeseries"]
@@ -149,7 +160,8 @@ def parse_met(raw, days=3, keep_hours=30):
         if len(hours) < keep_hours:
             hours.append({"time": t.replace(tzinfo=None).isoformat(timespec="minutes"), "temp_c": temp,
                           "symbol": (nxt.get("summary") or {}).get("symbol_code"),
-                          "wind_ms": details.get("wind_speed"), "humidity": details.get("relative_humidity")})
+                          "wind_ms": details.get("wind_speed"), "humidity": details.get("relative_humidity"),
+                          "precip_mm": (nxt.get("details") or {}).get("precipitation_amount")})
         day = daily.setdefault(t.date().isoformat(), {"date": t.date().isoformat(), "min_c": None, "max_c": None,
                                                       "symbol": None, "precip_mm": 0.0, "complete": False})
         if temp is not None:

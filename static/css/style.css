@@ -1800,3 +1800,25 @@ footer .footer-bottom {
 .mt-dot { flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; }
 .mt-src { margin: 8px 0 0; font-size: .7rem; color: var(--text-secondary); }
 .mt-src a { color: inherit; }
+.mt-title { color: inherit; text-decoration: none; }
+.mt-title:hover { color: var(--primary); }
+.mt-more { display: block; margin-top: 10px; font-size: .85rem; font-weight: 600; color: var(--primary); text-decoration: none; }
+
+/* Banda „Azi în Brașov” de pe prima pagină (templates/_azi.html) */
+.az-strip { display: flex; align-items: stretch; gap: 10px; margin: var(--space-md) 0 var(--space-lg); }
+.az-head { flex: none; display: flex; align-items: center; padding: 0 14px; border-radius: var(--radius-lg); background: var(--primary); color: #fff;
+  font-family: var(--font-serif); font-weight: 700; font-size: 1rem; line-height: 1.15; }
+.az-strip ul { flex: 1; min-width: 0; list-style: none; margin: 0; padding: 0 0 4px; display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; }
+.az-strip li { flex: 1 0 168px; scroll-snap-align: start; }
+.az-tile { height: 100%; display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-lg);
+  background: var(--surface); color: inherit; text-decoration: none; transition: border-color var(--transition), transform var(--transition); }
+.az-tile:hover { border-color: var(--primary); transform: translateY(-1px); }
+.az-ico { font-size: 1.6rem; line-height: 1; }
+.az-txt { min-width: 0; display: flex; flex-direction: column; }
+.az-txt small { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); }
+.az-txt b { font-size: 1.1rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.az-txt em { font-style: normal; font-size: .78rem; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.az-tile.t-ok { box-shadow: inset 4px 0 0 #2e9e44; } .az-tile.t-warn { box-shadow: inset 4px 0 0 #e8590c; }
+.az-tile.c-galben { background: #fff6cc; box-shadow: inset 4px 0 0 #e0b400; } .az-tile.c-portocaliu { background: #ffe6cc; box-shadow: inset 4px 0 0 #ff8800; }
+.az-tile.c-roșu { background: #fde0e0; box-shadow: inset 4px 0 0 #d62828; }
+@media (max-width: 768px) { .az-head { display: none; } .az-strip li { flex-basis: 150px; } }

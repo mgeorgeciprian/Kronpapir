@@ -1,13 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}Știri Brașov azi: noutăți din Brașov și Covasna, joburi, licitații | KronPapir{% endblock %}
+{% block title %}Știri Brașov azi: noutăți, vremea, avarii, joburi și licitații | KronPapir{% endblock %}
 
 {% block meta_description %}
-<meta name="description" content="Știri Brașov azi: ce s-a întâmplat în Brașov și Covasna, locuri de muncă AJOFM, licitațiile primăriilor și hotărârile Consiliului Local, din surse oficiale, cu link la fiecare sursă.">
+<meta name="description" content="Știri Brașov azi: ce s-a întâmplat în Brașov și în județ, vremea și avariile zilei, locuri de muncă AJOFM, licitațiile primăriilor și hotărârile Consiliului Local, din surse oficiale, cu link la fiecare sursă.">
 {% endblock %}
 
 {% block extra_css %}
-<meta name="description" content="Știri Brașov - cele mai recente știri locale din Brașov și județul Brașov. Politică, economie, sport, cultură, evenimente și editoriale din inima Transilvaniei.">
 <meta name="keywords" content="stiri brasov, știri brașov, noutăți brașov, știri locale brașov, stiri brasov azi, brasov stiri, stiri din brasov, ziar brasov, presa brasov">
 {% endblock %}
 
@@ -63,6 +62,7 @@
 {% block content %}
 
 <h1 class="sr-only">Știri Brașov azi</h1>
+{% include "_azi.html" %}
 <div class="main-container">
   <!-- Main Content -->
   <div>
@@ -71,7 +71,7 @@
     <div class="hero">
       <article class="featured-article">
         <div class="featured-image">
-          <img src="{{ featured|display_image or url_for('static', filename=featured|placeholder('local')) }}" alt="{{ featured.title }}" loading="lazy" onerror="this.src='{{ url_for('static', filename='images/placeholders/default.svg') }}'">
+          <img src="{{ featured|display_image or url_for('static', filename=featured|placeholder('local')) }}" alt="{{ featured.title }}" loading="eager" fetchpriority="high" onerror="this.src='{{ url_for('static', filename='images/placeholders/default.svg') }}'">
         </div>
         <div class="featured-content">
           {% if featured.category %}

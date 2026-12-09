@@ -1,7 +1,7 @@
 {# Caseta „Vremea în Brașov”, prima în bara din dreapta a fiecărei pagini (date: web/vreme.py, stil: .mt-* în style.css). #}
 {% if meteo %}
 <div class="sidebar-box mt-box">
-  <h3 class="sidebar-title">🌡️ Vremea în Brașov</h3>
+  <h3 class="sidebar-title"><a href="/vremea-brasov" class="mt-title">🌡️ Vremea în Brașov</a></h3>
   {% if meteo.warning %}<a class="mt-alert c-{{ meteo.warning.code }}" href="{{ meteo.warning.path }}">⚠️ Cod {{ meteo.warning.code }} ANM pentru județ →</a>{% endif %}
   {% set n = meteo.now %}
   {% if n %}
@@ -33,6 +33,7 @@
     </span>
   </div>
   {% endif %}
+  <a class="mt-more" href="/vremea-brasov">Prognoza pe ore și pe 7 zile →</a>
   <p class="mt-src">Date: {% for s in meteo.sources %}<a href="{{ s.link }}" target="_blank" rel="noopener">{{ s.label }}</a>{{ '; ' if not loop.last }}{% endfor %}.</p>
 </div>
 {% endif %}
