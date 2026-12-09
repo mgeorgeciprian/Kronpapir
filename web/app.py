@@ -32,6 +32,8 @@ from web import jobs as jobs_web  # noqa: E402
 from web import agenda as agenda_web  # noqa: E402
 from web import business as business_web  # noqa: E402
 from web import avarii as avarii_web  # noqa: E402
+from web import autorizatii as autorizatii_web  # noqa: E402
+from web import posturi as posturi_web  # noqa: E402
 from web import iarna as iarna_web  # noqa: E402
 
 app = Flask(__name__, template_folder='../templates', static_folder='../static')
@@ -2274,6 +2276,9 @@ agenda_web.register(app, CATEGORIES)
 business_web.register(app, CATEGORIES, load_articles)
 # Avarii apă, curent, gaz în județul Brașov (web/avarii.py, date din python -m sources.avarii)
 avarii_web.register(app, CATEGORIES)
+# Autorizații de construire (web/autorizatii.py) și concursuri pentru posturi la stat (web/posturi.py)
+autorizatii_web.register(app, CATEGORIES)
+posturi_web.register(app, CATEGORIES)
 # Iarna în Brașov: pârtii, avertizări ANM, drumuri (web/iarna.py)
 iarna_web.register(app, CATEGORIES)
 
@@ -2481,6 +2486,10 @@ def _sitemap_page_entries():
     except Exception:
         pass
     try:
+        entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in autorizatii_web.sitemap_entries()]
+    except Exception as e:
+        app.logger.warning('Sitemap: autorizațiile nu s-au putut adăuga: %s', e)
+    try:
         entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in agenda_web.sitemap_entries()]
     except Exception:
         pass
@@ -2499,10 +2508,15 @@ def _sitemap_page_entries():
 
 def _sitemap_job_entries():
     try:
-        return [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in jobs_web.sitemap_entries()]
+        entries = [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in jobs_web.sitemap_entries()]
     except Exception as e:
         app.logger.warning('Sitemap: joburile nu s-au putut adăuga: %s', e)
-        return []
+        entries = []
+    try:
+        entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in posturi_web.sitemap_entries()]
+    except Exception as e:
+        app.logger.warning('Sitemap: posturile la stat nu s-au putut adăuga: %s', e)
+    return entries
 
 
 def _sitemap_news_entries():
