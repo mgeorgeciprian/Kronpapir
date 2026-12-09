@@ -213,6 +213,23 @@
           <rect x="0" y="0" width="7.2" height="5.2" fill="none" stroke="rgba(0,0,0,0.25)" stroke-width="0.15"/>
         </g>
       </svg>
+      {% if winter_season %}
+      <!-- Fulg de nea pe banner, doar iarna (1 decembrie – sfârșitul lui februarie) -->
+      <svg class="header-snowflake" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false">
+        <g stroke="currentColor" stroke-width="4.5" stroke-linecap="round" fill="none">
+          {% for angle in (0, 60, 120, 180, 240, 300) %}
+          <g transform="rotate({{ angle }})">
+            <line x1="0" y1="0" x2="0" y2="-44"/>
+            <line x1="0" y1="-16" x2="-10" y2="-26"/>
+            <line x1="0" y1="-16" x2="10" y2="-26"/>
+            <line x1="0" y1="-30" x2="-7" y2="-37"/>
+            <line x1="0" y1="-30" x2="7" y2="-37"/>
+          </g>
+          {% endfor %}
+        </g>
+        <circle r="5" fill="currentColor"/>
+      </svg>
+      {% endif %}
       <!-- Semnul "BRAȘOV" pe versantul Tâmpei -->
       <span class="header-tampa-label" aria-hidden="true">BRAȘOV</span>
       <a href="/" class="logo-block" title="KronPapir — acasă">

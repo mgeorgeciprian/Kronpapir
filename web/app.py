@@ -2187,6 +2187,12 @@ _STYLE_CSS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'sta
 
 
 @app.context_processor
+def inject_season():
+    """Decorul de iarnă (fulgul de pe banner): între 1 decembrie și sfârșitul lui februarie."""
+    return {'winter_season': datetime.now(ZoneInfo('Europe/Bucharest')).month in (12, 1, 2)}
+
+
+@app.context_processor
 def inject_ads():
     """AdSense și Analytics pe toate paginile, din .env (nu doar pe rutele care le trimit explicit)."""
     return {'adsense_enabled': ADSENSE_ENABLED, 'adsense_client_id': ADSENSE_CLIENT_ID,

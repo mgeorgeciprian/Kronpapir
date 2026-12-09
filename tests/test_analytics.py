@@ -60,3 +60,19 @@ def test_pages_render_without_adsense_or_fake_ga():
     html = webapp.app.test_client().get("/politica-editoriala").data.decode()
     assert "adsbygoogle.js" not in html and "G-XXXXXXXXXX" not in html
     assert "cookie-accept" in html
+
+
+def test_snowflake_on_banner_only_in_winter(monkeypatch):
+    from datetime import datetime as real_dt
+
+    class FakeDT(real_dt):
+        month_value = 12
+
+        @classmethod
+        def now(cls, tz=None):
+            return real_dt(2026, cls.month_value, 15, 12, 0, tzinfo=tz)
+    monkeypatch.setattr(webapp, "datetime", FakeDT)
+    c = webapp.app.test_client()
+    assert 'class="header-snowflake"' in c.get("/politica-editoriala").data.decode()
+    FakeDT.month_value = 7
+    assert 'class="header-snowflake"' not in c.get("/politica-editoriala").data.decode()

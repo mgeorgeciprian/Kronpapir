@@ -18,8 +18,13 @@ def ledger_dir(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _spend(folder, agent, usd):
-    (folder / f"{agent}-2026-11.json").write_text(json.dumps({"usd": usd, "calls": 1}), encoding="utf-8")
+def _spend(folder, agent, usd, month="2026-11"):
+    (folder / f"{agent}-{month}.json").write_text(json.dumps({"usd": usd, "calls": 1}), encoding="utf-8")
+
+
+def _spend_this_month(folder, agent, usd):
+    """Rescrierea și editorialul verifică plafonul lunii curente (datetime.now()), nu NOW din teste."""
+    _spend(folder, agent, usd, month=f"{datetime.now():%Y-%m}")
 
 
 def _cfg(agent="jurnalist", budget=10.0):
@@ -86,7 +91,7 @@ class _Client:
 
 def test_rewriter_skips_api_over_budget(ledger_dir, monkeypatch):
     from ai import rewriter
-    _spend(ledger_dir, "jurnalist", 1e6)
+    _spend_this_month(ledger_dir, "jurnalist", 1e6)
     r = rewriter.ArticleRewriter.__new__(rewriter.ArticleRewriter)
     r.client, r.model, r.rate_limit_delay, r.last_api_call = _Client(), "claude-sonnet-5-5", 0, 0
     assert r._request_json("prompt", rewriter.ARTICLE_SCHEMA) is None
@@ -95,7 +100,7 @@ def test_rewriter_skips_api_over_budget(ledger_dir, monkeypatch):
 
 def test_editorial_skips_api_over_budget(ledger_dir):
     from ai import editorial
-    _spend(ledger_dir, "editorial", 1e6)
+    _spend_this_month(ledger_dir, "editorial", 1e6)
     a = editorial.EditorialAgent.__new__(editorial.EditorialAgent)
     a.client, a.model, a.rate_limit_delay, a.last_api_call = _Client(), "claude-sonnet-5-5", 0, 0
     assert a._call_claude("prompt") is None

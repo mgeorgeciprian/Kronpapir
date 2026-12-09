@@ -254,6 +254,37 @@ header {
   }
 }
 
+/* Fulgul de nea de pe banner (doar iarna, vezi winter_season în web/app.py) */
+.header-snowflake {
+  position: absolute;
+  top: 18px;
+  right: 7%;
+  width: 54px;
+  height: 54px;
+  color: rgba(245, 241, 232, 0.85);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35));
+  pointer-events: none;
+  z-index: 0;
+  animation: header-snowflake-spin 40s linear infinite;
+}
+
+@keyframes header-snowflake-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header-snowflake { animation: none; }
+}
+
+@media (max-width: 640px) {
+  .header-snowflake {
+    top: 10px;
+    right: 4%;
+    width: 34px;
+    height: 34px;
+  }
+}
+
 .header-top > .logo-block {
   position: relative;
   z-index: 1;

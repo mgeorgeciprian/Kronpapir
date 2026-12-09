@@ -121,7 +121,8 @@ class PipelineTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_duplicate_adds_source_to_published_article(self):
-        pub = art(SAME[0][0], source="Litera9", url="https://litera9.ro/1", id="p1")
+        # load_dedup_index() păstrează articolele din ultimele zile față de azi, deci data trebuie să fie de azi
+        pub = art(SAME[0][0], source="Litera9", url="https://litera9.ro/1", id="p1", date=datetime.now().isoformat())
         (self.processed / "p1.json").write_text(json.dumps(pub), encoding="utf-8")
         idx = self.rp.load_dedup_index()
         cand = art(SAME[0][1], source="Monitorul Expres", url="https://monitorulexpres.ro/2")
