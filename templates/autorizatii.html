@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% set where = ' în ' ~ place if place else ' în județul Brașov' %}
+{% block title %}Ce se construiește{{ where }}: autorizații de construire{% if page > 1 %} (pagina {{ page }}){% endif %} | KronPapir{% endblock %}
+{% block meta_description %}<meta name="description" content="{{ total_all }} autorizații de construire și desființare emise{{ where }}{% if updated %}, actualizat {{ updated }}{% endif %}: ce se construiește, pe ce stradă, cine construiește (firme și instituții), cu link la registrul oficial al primăriei.">{% endblock %}
+{% block robots %}<meta name="robots" content="{% if indexable %}index, follow{% else %}noindex, follow{% endif %}">{% endblock %}
+{% block canonical %}<link rel="canonical" href="{{ canonical }}">{% endblock %}
+{% block json_ld %}{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>{% endfor %}{% endblock %}
+{% block extra_css %}
+{% include "_jobs_css.html" %}
+<style>
+  .ac-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-sm); }
+  .ac-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; }
+  .ac-item h2 { font-size: 1.05rem; margin: 0 0 4px; line-height: 1.35; overflow-wrap: anywhere; }
+  .ac-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .88rem; color: var(--text-secondary); }
+  .ac-meta a { color: var(--primary); }
+  .ac-kind { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 14%, transparent); color: inherit; margin-right: 6px; vertical-align: 2px; }
+  .ac-table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-top: var(--space-sm); }
+  .ac-table th, .ac-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+  .ac-table td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .ac-note { font-size: .9rem; color: var(--text-secondary); max-width: 70ch; }
+  .ac-note a { color: var(--primary); }
+  .ac-sources li { margin-bottom: 6px; }
+  .pagination { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-md) 0; }
+  .pagination a, .pagination span { padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; text-decoration: none; }
+  .pagination .current { background: var(--primary); color: #fff; border-color: var(--primary); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="main-container">
+  <div>
+    <section class="section">
+      <nav class="jobs-count" aria-label="Navigare"><a href="{{ hub_path }}">Afaceri în Brașov</a> › {% if place %}<a href="{{ page_path }}">Autorizații de construire</a> › {{ place }}{% else %}Autorizații de construire{% endif %}</nav>
+      <h1 class="section-title">Ce se construiește{{ where }}</h1>
+      <p class="jobs-intro">
+        {% if total_all %}
+        Am adunat {{ total_all }} de autorizații de construire și desființare emise{{ where }} în anul curent și în anul trecut, din registrele publicate de primării. Pentru fiecare: numărul și data, ce se construiește, adresa și beneficiarul, dacă e o firmă sau o instituție.
+        {% else %}
+        Încă nu avem autorizații de construire pentru această pagină. Lista se completează automat din registrele publicate de primării.
+        {% endif %}
+        Persoanele fizice nu le numim și nu publicăm numărul casei lor.
+      </p>
+
+      <div class="jobs-stats">
+        <span><strong>{{ total_all }}</strong> autorizații</span>
+        <span><strong>{{ n_companies }}</strong> pentru firme sau instituții</span>
+        {% if n_value %}<span>Valoare declarată: <strong>{{ fmt_lei(value_total) }}</strong> ({{ n_value }} autorizații cu valoare)</span>{% endif %}
+        {% if updated %}<span>Actualizat: {{ updated }}</span>{% endif %}
+      </div>
+
+      {% if chart %}
+      <figure class="jm-fig" style="display:block">
+        {{ chart }}
+        <figcaption>Autorizații emise pe lună, după data din registru (ultimele 12 luni). Registrele se publică cu întârziere, deci ultimele luni pot fi incomplete.</figcaption>
+      </figure>
+      <details><summary>Cifrele din grafic</summary>
+        <table class="ac-table"><thead><tr><th>Luna</th><th>Autorizații</th></tr></thead>
+        <tbody>{% for m, n in months %}<tr><td>{{ m }}</td><td class="n">{{ n }}</td></tr>{% endfor %}</tbody></table>
+      </details>
+      {% endif %}
+
+      <form class="jobs-filters" method="get" action="{{ page_path }}{% if slug %}/{{ slug }}{% endif %}" role="search" aria-label="Filtrează autorizațiile">
+        <div><label for="f-q">Caută</label><input id="f-q" type="search" name="q" value="{{ q }}" placeholder="ex. bloc, hală, gaze"></div>
+        {% if streets %}
+        <div><label for="f-str">Strada</label>
+          <select id="f-str" name="strada"><option value="">Toate străzile</option>
+            {% for name, n in streets %}<option value="{{ name }}" {% if name == strada %}selected{% endif %}>{{ name }} ({{ n }})</option>{% endfor %}
+          </select></div>
+        {% endif %}
+        <div><label for="f-tip">Tipul lucrării</label>
+          <select id="f-tip" name="tip"><option value="">Toate</option>
+            {% for name, n in kinds %}<option value="{{ name }}" {% if name == tip %}selected{% endif %}>{{ name }} ({{ n }})</option>{% endfor %}
+          </select></div>
+        <label class="check"><input type="checkbox" name="beneficiar" value="firme" {% if benef == 'firme' %}checked{% endif %}> Doar firme și instituții</label>
+        <div><button type="submit">Filtrează</button></div>
+      </form>
+
+      {% if filtered %}<p class="jobs-count">{{ total }} din {{ total_all }} autorizații · <a href="{{ page_path }}{% if slug %}/{{ slug }}{% endif %}">șterge filtrele</a></p>{% endif %}
+
+      {% if items %}
+      <ul class="ac-list">
+        {% for it in items %}
+        <li class="ac-item">
+          <h2>{% if it.work_kind %}<span class="ac-kind">{{ it.work_kind }}</span>{% endif %}{{ it.object or 'Lucrare nespecificată în registru' }}</h2>
+          <div class="ac-meta">
+            <span>{{ it.place }}{% if it.address %}, {{ it.address }}{% if it.address_kind == 'solicitant' %} (adresa din registru){% endif %}{% endif %}</span>
+            <span>{% if it.beneficiary %}{{ it.beneficiary }}{% else %}Beneficiar: {{ it.beneficiary_type or 'nespecificat' }}{% endif %}</span>
+            <span>AC nr. {{ it.number }}{% if it.date %} din {{ fmt_date(it.date) }}{% else %} (data din registru nu e validă){% endif %}</span>
+            {% if it.value_lei %}<span>Valoare: {{ fmt_lei(it.value_lei) }}</span>{% endif %}
+            <a href="{{ it.source_url }}" target="_blank" rel="noopener">Sursa: {{ it.source_name }}</a>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if total_pages > 1 %}
+      <nav class="pagination" aria-label="Pagini">
+        {% if page > 1 %}<a href="{{ page_url(page - 1) }}" rel="prev">‹ Anterior</a>{% endif %}
+        {% for p in range(1, total_pages + 1) %}{% if p == page %}<span class="current" aria-current="page">{{ p }}</span>{% else %}<a href="{{ page_url(p) }}">{{ p }}</a>{% endif %}{% endfor %}
+        {% if page < total_pages %}<a href="{{ page_url(page + 1) }}" rel="next">Următor ›</a>{% endif %}
+      </nav>
+      {% endif %}
+      {% elif total_all %}
+      <p>Nicio autorizație nu se potrivește cu filtrele alese.</p>
+      {% endif %}
+
+      <h2 style="font-size:1.15rem;margin-top:var(--space-lg)">De unde vin datele</h2>
+      <ul class="ac-note ac-sources">
+        {% for key, s in sources.items() %}
+        <li><a href="{{ page_path }}/{{ key }}">{{ s.place }}</a>: registrul publicat de {{ s.name }} (<a href="{{ s.url }}" target="_blank" rel="noopener">pagina oficială</a>){% if s.error %}. La ultima verificare sursa nu a răspuns.{% endif %}</li>
+        {% endfor %}
+        {% for key, s in skipped.items() %}
+        <li>{{ s.place }}: lipsește. {{ s.reason }} (<a href="{{ s.url }}" target="_blank" rel="noopener">pagina primăriei</a>)</li>
+        {% endfor %}
+      </ul>
+      <p class="ac-note">Tipul lucrării e dedus automat din descrierea din registru și poate fi aproximativ. Unde registrul dă adresa solicitantului, nu a lucrării (Făgăraș), o marcăm ca „adresa din registru”. Generat automat de Redacția AI KronPapir din date oficiale. Ai găsit o greșeală? <a href="/contact">Scrie-ne</a>.</p>
+    </section>
+  </div>
+
+  <aside class="sidebar">
+    {% if per_place %}
+    <div class="sidebar-box">
+      <h3 class="sidebar-title">📍 Pe localități</h3>
+      {% for name, n, key in per_place %}
+      <div class="facet"><a href="{{ page_path }}/{{ key }}">{{ name }}</a><span>{{ n }}</span></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if streets %}
+    <div class="sidebar-box">
+      <h3 class="sidebar-title">🏗️ Străzile cu cele mai multe autorizații</h3>
+      {% for name, n in streets[:10] %}
+      <div class="facet {% if name == strada %}active{% endif %}"><a href="{{ page_path }}{% if slug %}/{{ slug }}{% endif %}?strada={{ name|urlencode }}">{{ name }}</a><span>{{ n }}</span></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="sidebar-box">
+      <h3 class="sidebar-title">Mai multe date</h3>
+      <p><a href="{{ hub_path }}/licitatii" style="color: var(--primary)">Licitațiile primăriilor →</a></p>
+      <p><a href="{{ hub_path }}/primaria-brasov" style="color: var(--primary)">Primăria Brașov: hotărâri și proiecte →</a></p>
+    </div>
+  </aside>
+</div>
+{% endblock %}

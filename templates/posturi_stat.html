@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% set n_open = ro_count(total_open, "concurs deschis", "concursuri deschise") %}
+{% block title %}Posturi la stat în Brașov: {{ n_open }} ({{ month }}) | KronPapir{% endblock %}
+{% block meta_description %}<meta name="description" content="Concursuri pentru posturi în primării, spitale, școli și alte instituții publice din județul Brașov: {{ n_open }}, cu termenul de depunere a dosarelor și data probei. Din posturi.gov.ro, actualizat zilnic.">{% endblock %}
+{% block robots %}<meta name="robots" content="{% if indexable %}index, follow, max-image-preview:large{% else %}noindex, follow{% endif %}">{% endblock %}
+{% block canonical %}<link rel="canonical" href="{{ canonical }}">{% endblock %}
+{% block json_ld %}{% for block in jsonld %}<script type="application/ld+json">{{ block|tojson }}</script>
+{% endfor %}{% endblock %}
+{% block extra_css %}{% include "_jobs_css.html" %}
+<style>
+  .ps-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--space-md); }
+  .ps-tabs a, .ps-tabs span { padding: 6px 14px; border: 1px solid var(--border); border-radius: 999px; font-size: .9rem; text-decoration: none; color: inherit; }
+  .ps-tabs span { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .ps-due { font-weight: 700; color: var(--primary); }
+  .ps-due.soon { color: #c0392b; }
+  .pagination { display: flex; flex-wrap: wrap; gap: 6px; margin: var(--space-md) 0; }
+  .pagination a, .pagination span { padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px; text-decoration: none; }
+  .pagination .current { background: var(--primary); color: #fff; border-color: var(--primary); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="main-container">
+  <div>
+    <section class="section">
+      <nav class="jobs-count" aria-label="Navigare"><a href="{{ hub_path }}">Locuri de muncă Brașov</a> › Posturi la stat</nav>
+      <nav class="ps-tabs" aria-label="Secțiuni"><a href="{{ hub_path }}">Oferte AJOFM (privat și public)</a><span aria-current="page">Posturi la stat</span></nav>
+      <h1 class="section-title">Posturi la stat în județul Brașov</h1>
+      <p class="jobs-intro">
+        {% if total_open %}
+        În {{ month }} sunt {{ n_open }} pentru posturi în instituțiile publice din județ{% if positions %} ({{ ro_count(positions, 'post anunțat', 'posturi anunțate') }}){% endif %}: primării, spitale, școli, direcții și servicii publice. Lista e ordonată după termenul de depunere a dosarelor, cele mai urgente primele.
+        {% else %}
+        Momentan nu avem concursuri cu înscrieri deschise în județul Brașov.
+        {% endif %}
+      </p>
+      <div class="jobs-stats">
+        <span><strong>{{ n_open }}</strong></span>
+        {% if n_running %}<span>{{ ro_count(n_running, 'concurs', 'concursuri') }} cu înscrierile încheiate, în desfășurare</span>{% endif %}
+        {% if updated %}<span>Actualizat: {{ updated }}</span>{% endif %}
+      </div>
+      {% if stale %}<div class="jobs-stale" role="status">Lista nu s-a putut actualiza recent de pe posturi.gov.ro. Verifică anunțul oficial înainte să depui dosarul.</div>{% endif %}
+
+      <form class="jobs-filters" method="get" action="{{ page_path }}" role="search" aria-label="Filtrează concursurile">
+        <div><label for="f-q">Caută</label><input id="f-q" type="search" name="q" value="{{ q }}" placeholder="ex. asistent, spital, primărie"></div>
+        {% if localities %}<div><label for="f-loc">Localitate</label><select id="f-loc" name="loc"><option value="">Tot județul</option>
+          {% for name, n in localities %}<option value="{{ name }}" {% if name == loc %}selected{% endif %}>{{ name }} ({{ n }})</option>{% endfor %}</select></div>{% endif %}
+        {% if cats %}<div><label for="f-tip">Tipul funcției</label><select id="f-tip" name="tip"><option value="">Toate</option>
+          {% for name, n in cats %}<option value="{{ name }}" {% if name == cat %}selected{% endif %}>{{ name }} ({{ n }})</option>{% endfor %}</select></div>{% endif %}
+        <div><button type="submit">Filtrează</button></div>
+      </form>
+      {% if filtered %}<p class="jobs-count">{{ total }} din {{ total_open }} · <a href="{{ page_path }}">șterge filtrele</a></p>{% endif %}
+
+      {% if jobs %}
+      <ul class="job-list">
+        {% for job in jobs %}{% set left = days_left(job.deadline) %}
+        <li class="job-item">
+          <h2><a href="{{ job_path(job) }}">{{ job.title }}</a></h2>
+          {% if job.institution %}<div class="job-employer">{{ job.institution }}</div>{% endif %}
+          <div class="job-facts">
+            {% if job.deadline %}<span class="ps-due {% if left is not none and left <= 3 %}soon{% endif %}">Dosare până pe {{ fmt_date(job.deadline) }}{% if left is not none %} ({{ 'azi' if left == 0 else ro_count(left, 'zi', 'zile') }}){% endif %}</span>{% else %}<span>Termenul de depunere nu e clar în anunț; vezi anunțul oficial</span>{% endif %}
+            {% if job.exam_date %}<span>{{ job.exam_kind|capitalize }}: {{ fmt_date(job.exam_date) }}</span>{% endif %}
+            <span>📍 {{ place(job) }}</span>
+            {% if job.category %}<span>{{ job.category }}</span>{% endif %}
+            {% if job.positions %}<span>{{ ro_count(job.positions, 'post', 'posturi') }}</span>{% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if total_pages > 1 %}
+      <nav class="pagination" aria-label="Pagini">
+        {% if page > 1 %}<a href="{{ page_url(page - 1) }}" rel="prev">‹ Anterior</a>{% endif %}
+        {% for p in range(1, total_pages + 1) %}{% if p == page %}<span class="current" aria-current="page">{{ p }}</span>{% else %}<a href="{{ page_url(p) }}">{{ p }}</a>{% endif %}{% endfor %}
+        {% if page < total_pages %}<a href="{{ page_url(page + 1) }}" rel="next">Următor ›</a>{% endif %}
+      </nav>
+      {% endif %}
+      {% endif %}
+
+      {% if running and not filtered %}
+      <h2 style="font-size:1.15rem;margin-top:var(--space-lg)">Înscrieri încheiate, concurs în desfășurare</h2>
+      <ul class="job-list">
+        {% for job in running %}
+        <li class="job-item"><h2><a href="{{ job_path(job) }}">{{ job.title }}</a></h2>
+          <div class="job-facts">{% if job.institution %}<span>{{ job.institution }}</span>{% endif %}{% if job.exam_date %}<span>{{ job.exam_kind|capitalize }}: {{ fmt_date(job.exam_date) }}</span>{% endif %}<span>📍 {{ place(job) }}</span></div></li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      <p class="jobs-source">
+        <strong>Sursa:</strong> portalul guvernamental <a href="{{ source_url }}" target="_blank" rel="noopener">posturi.gov.ro</a>, anunțurile instituțiilor din județul Brașov.
+        Termenul de depunere și data probei le extragem automat din textul anunțului; verifică întotdeauna anunțul oficial înainte să depui dosarul.
+        Generat automat de Redacția AI KronPapir din date oficiale. KronPapir nu intermediază angajări.
+      </p>
+    </section>
+  </div>
+  <aside class="sidebar">
+    {% if localities %}
+    <div class="sidebar-box">
+      <h3 class="sidebar-title">📍 Pe localități</h3>
+      {% for name, n in localities[:15] %}<div class="facet {% if name == loc %}active{% endif %}"><a href="{{ url_for('posturi.landing', loc=name) }}">{{ name }}</a><span>{{ n }}</span></div>{% endfor %}
+    </div>
+    {% endif %}
+    <div class="sidebar-box">
+      <h3 class="sidebar-title">Toate ofertele</h3>
+      <p><a href="{{ hub_path }}" style="color: var(--primary); font-weight: 600;">Locuri de muncă în Brașov (AJOFM) →</a></p>
+    </div>
+  </aside>
+</div>
+{% endblock %}

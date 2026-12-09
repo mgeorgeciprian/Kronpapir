@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ job.title }}{% if job.institution %}, {{ job.institution }}{% endif %} | KronPapir{% endblock %}
+{% block meta_description %}<meta name="description" content="{{ lead[:158] }}">{% endblock %}
+{% block robots %}<meta name="robots" content="{% if open_now %}index, follow{% else %}noindex, follow{% endif %}">{% endblock %}
+{% block canonical %}<link rel="canonical" href="{{ canonical }}">{% endblock %}
+{% block json_ld %}{% for block in jsonld %}<script type="application/ld+json">{{ block|tojson }}</script>
+{% endfor %}{% endblock %}
+{% block extra_css %}{% include "_jobs_css.html" %}
+<style>
+  .job-crumbs { font-size: .9rem; color: var(--text-secondary); margin-bottom: var(--space-sm); }
+  .job-crumbs a { color: var(--primary); }
+  .job-closed { background: color-mix(in srgb, #c0392b 14%, transparent); border: 1px solid #c0392b; padding: 12px 16px; border-radius: var(--radius); margin-bottom: var(--space-md); }
+  .job-lead { font-size: 1.15rem; line-height: 1.55; max-width: 62ch; }
+  .job-table { width: 100%; border-collapse: collapse; margin: var(--space-md) 0; }
+  .job-table th, .job-table td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  .job-table th { width: 38%; font-weight: 600; color: var(--text-secondary); }
+  .job-apply { display: inline-block; margin: var(--space-md) 0; padding: 12px 18px; background: var(--primary); color: #fff; border-radius: var(--radius); font-weight: 700; text-decoration: none; }
+  .job-note { font-size: .92rem; color: var(--text-secondary); }
+  .job-related { list-style: none; padding: 0; }
+  .job-related li { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .job-related a { color: var(--primary); font-weight: 500; }
+  .job-related small { display: block; color: var(--text-secondary); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="main-container">
+  <article style="max-width: 800px;">
+    <nav class="job-crumbs" aria-label="Navigare"><a href="/">Acasă</a> › <a href="{{ hub_path }}">Locuri de muncă Brașov</a> › <a href="{{ page_path }}">Posturi la stat</a></nav>
+    {% if not active %}
+    <div class="job-closed" role="status"><strong>Concursul s-a încheiat sau anunțul a fost retras.</strong> <a href="{{ page_path }}">Vezi concursurile deschise din județul Brașov</a>.</div>
+    {% elif not open_now %}
+    <div class="job-closed" role="status"><strong>Înscrierile s-au încheiat.</strong> Concursul e în desfășurare; rezultatele le publică instituția.</div>
+    {% endif %}
+    <header class="article-header"><h1 class="article-title">{{ job.title }}{% if job.institution %}, {{ job.institution }}{% endif %}</h1></header>
+    <div class="article-body">
+      <p class="job-lead">{{ lead }}</p>
+      <table class="job-table"><caption class="sr-only">Detaliile concursului</caption><tbody>
+        {% for label, value in rows %}<tr><th scope="row">{{ label }}</th><td>{{ value }}</td></tr>
+        {% endfor %}
+      </tbody></table>
+      {% if active %}
+      <h2>Cum te înscrii</h2>
+      <p>Actele cerute, bibliografia, calendarul complet și datele de contact ale instituției sunt în anunțul oficial.</p>
+      <a class="job-apply" href="{{ job.source_url }}" target="_blank" rel="noopener">Vezi anunțul pe posturi.gov.ro →</a>
+      {% if job.announcement_url %}<p><a href="{{ job.announcement_url }}" target="_blank" rel="noopener">Descarcă anunțul instituției</a></p>{% endif %}
+      {% endif %}
+      <p class="job-note">Sursa: <a href="{{ job.source_url }}" target="_blank" rel="noopener">posturi.gov.ro</a>, anunțul nr. {{ job.id }}. Termenul de depunere și data probei le-am extras automat din textul anunțului; dacă diferă, are dreptate anunțul oficial. Generat automat de Redacția AI KronPapir din date oficiale.{% if job.last_seen %} Verificat ultima dată: {{ fmt_date(job.last_seen) }}.{% endif %}</p>
+    </div>
+  </article>
+  <aside class="sidebar">
+    {% if related %}
+    <div class="sidebar-box"><h3 class="sidebar-title">Alte concursuri</h3>
+      <ul class="job-related">{% for r in related %}<li><a href="{{ job_path(r) }}">{{ r.title }}</a><small>{{ r.institution or '' }} · {{ place(r) }}</small></li>{% endfor %}</ul></div>
+    {% endif %}
+    <div class="sidebar-box"><h3 class="sidebar-title">Toate concursurile</h3><p><a href="{{ page_path }}" style="color: var(--primary); font-weight: 600;">Posturi la stat în Brașov →</a></p></div>
+  </aside>
+</div>
+{% endblock %}
