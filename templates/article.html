@@ -15,8 +15,10 @@
 {% block canonical %}
 {% if article.slug %}
 <link rel="canonical" href="https://kronpapir.ro/stiri/{{ article.slug }}">
+<link rel="alternate" type="text/markdown" href="https://kronpapir.ro/stiri/{{ article.slug }}.md">
 {% else %}
 <link rel="canonical" href="https://kronpapir.ro/articol/{{ article.id }}">
+<link rel="alternate" type="text/markdown" href="https://kronpapir.ro/articol/{{ article.id }}.md">
 {% endif %}
 {% endblock %}
 

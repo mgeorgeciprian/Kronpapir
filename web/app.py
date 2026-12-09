@@ -27,6 +27,7 @@ import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from editorial import presentation as pres  # noqa: E402
 from editorial import store as editorial_store  # noqa: E402
+from editorial import markdown_export  # noqa: E402
 from web import jobs as jobs_web  # noqa: E402
 from web import business as business_web  # noqa: E402
 
@@ -597,6 +598,8 @@ def track_visit():
 @app.route('/')
 def index():
     """Homepage - latest local news with national summary sidebar."""
+    if wants_markdown():
+        return markdown_response(markdown_export.llms_txt(load_articles(limit=200)), canonical='https://kronpapir.ro/')
     local_articles = load_articles(limit=10, is_national=False)
     national_articles = load_articles(limit=5, is_national=True)
     editorial_articles = load_articles(limit=3, editorials_only=True)
@@ -693,9 +696,65 @@ def category(category):
     )
 
 
+def wants_markdown() -> bool:
+    """Clientul cere explicit Markdown (`Accept: text/markdown`) și nu preferă HTML-ul."""
+    accept = request.accept_mimetypes
+    explicit = any(value.lower() == 'text/markdown' for value, _ in accept)
+    return explicit and accept['text/markdown'] >= accept['text/html']
+
+
+def markdown_response(text: str, canonical: str = '', noindex: bool = False):
+    resp = Response(text, mimetype='text/markdown')
+    resp.headers['Content-Type'] = 'text/markdown; charset=utf-8'
+    resp.headers['Vary'] = 'Accept'
+    resp.headers['Cache-Control'] = 'public, max-age=300'
+    if canonical:
+        resp.headers['Link'] = f'<{canonical}>; rel="canonical"'
+    if noindex:
+        resp.headers['X-Robots-Tag'] = 'noindex'
+    return resp
+
+
+def article_page(current_article, as_markdown=False):
+    """Pagina unui articol: HTML sau, la cerere, Markdown (aceeași adresă cu .md ori Accept: text/markdown)."""
+    if as_markdown or wants_markdown():
+        label = CATEGORIES.get(current_article.get('category', ''), '')
+        return markdown_response(markdown_export.article_markdown(current_article, label),
+                                 canonical=pres.article_url(current_article),
+                                 noindex=pres.should_noindex(current_article))
+
+    category = current_article.get('category')
+    related = []
+    if category:
+        related = [
+            a for a in load_articles(category=category)
+            if a.get('id') != current_article.get('id')
+        ][:5]
+
+    contributor_info = None
+    if current_article.get('contributor_id'):
+        contributor_info = get_contributor_by_id(current_article['contributor_id'])
+
+    resp = app.make_response(render_template(
+        'article.html',
+        article=current_article,
+        related=related,
+        contributor_info=contributor_info,
+        categories=CATEGORIES,
+        adsense_enabled=ADSENSE_ENABLED,
+        adsense_client_id=ADSENSE_CLIENT_ID
+    ))
+    resp.headers['Vary'] = 'Accept'
+    resp.headers['Link'] = f'<{markdown_export.markdown_url(current_article)}>; rel="alternate"; type="text/markdown"'
+    return resp
+
+
 @app.route('/articol/<article_id>')
 def article(article_id):
     """Single article page."""
+    as_markdown = article_id.endswith('.md')
+    if as_markdown:
+        article_id = article_id[:-3]
     all_articles = load_articles(all_types=True)
 
     # Find article by ID
@@ -712,36 +771,17 @@ def article(article_id):
     dup = current_article.get('duplicate_of') or {}
     if dup.get('slug') or dup.get('id'):
         target = f"/stiri/{dup['slug']}" if dup.get('slug') else f"/articol/{dup['id']}"
-        return redirect(target, code=301)
+        return redirect(target + ('.md' if as_markdown else ''), code=301)
 
-    # Get related articles (same category, different article)
-    category = current_article.get('category')
-    related = []
-    if category:
-        related = [
-            a for a in load_articles(category=category)
-            if a.get('id') != article_id
-        ][:5]
-
-    # Contributor info for byline linking
-    contributor_info = None
-    if current_article.get('contributor_id'):
-        contributor_info = get_contributor_by_id(current_article['contributor_id'])
-
-    return render_template(
-        'article.html',
-        article=current_article,
-        related=related,
-        contributor_info=contributor_info,
-        categories=CATEGORIES,
-        adsense_enabled=ADSENSE_ENABLED,
-        adsense_client_id=ADSENSE_CLIENT_ID
-    )
+    return article_page(current_article, as_markdown)
 
 
 @app.route('/stiri/<slug>')
 def article_by_slug(slug):
     """Single article page accessed by slug."""
+    as_markdown = slug.endswith('.md')
+    if as_markdown:
+        slug = slug[:-3]
     all_articles = load_articles(all_types=True)
 
     # Find article by slug
@@ -759,31 +799,9 @@ def article_by_slug(slug):
     dup = current_article.get('duplicate_of') or {}
     if dup.get('slug') or dup.get('id'):
         target = f"/stiri/{dup['slug']}" if dup.get('slug') else f"/articol/{dup['id']}"
-        return redirect(target, code=301)
+        return redirect(target + ('.md' if as_markdown else ''), code=301)
 
-    # Get related articles (same category, different article)
-    category = current_article.get('category')
-    related = []
-    if category:
-        related = [
-            a for a in load_articles(category=category)
-            if a.get('id') != current_article.get('id')
-        ][:5]
-
-    # Contributor info for byline linking
-    contributor_info = None
-    if current_article.get('contributor_id'):
-        contributor_info = get_contributor_by_id(current_article['contributor_id'])
-
-    return render_template(
-        'article.html',
-        article=current_article,
-        related=related,
-        contributor_info=contributor_info,
-        categories=CATEGORIES,
-        adsense_enabled=ADSENSE_ENABLED,
-        adsense_client_id=ADSENSE_CLIENT_ID
-    )
+    return article_page(current_article, as_markdown)
 
 
 @app.route('/editoriale')
@@ -2379,23 +2397,33 @@ def google_verification():
     return 'google-site-verification: google633262e78845128b.html'
 
 
+AI_CRAWLERS = [
+    # OpenAI, Anthropic, Perplexity, Google, Apple, Microsoft, Meta, Amazon, Mistral, DuckDuckGo, Common Crawl
+    'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'anthropic-ai',
+    'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot', 'Applebot-Extended', 'Bingbot',
+    'meta-externalagent', 'Amazonbot', 'MistralAI-User', 'DuckAssistBot', 'CCBot',
+]
+ROBOTS_DISALLOW = ['/admin', '/colaborator/panou', '/colaborator/scrie', '/colaborator/editeaza/',
+                   '/colaborator/login', '/colaborator/inregistrare', '/api/']
+
+
 @app.route('/robots.txt')
 def robots_txt():
-    """Generate robots.txt file."""
-    robots_content = """User-agent: *
-Allow: /
-Sitemap: https://kronpapir.ro/sitemap.xml
-Sitemap: https://kronpapir.ro/news-sitemap.xml
+    """robots.txt: totul e deschis, inclusiv crawlerilor AI, mai puțin administrarea și API-ul intern."""
+    rules = ['Allow: /'] + [f'Disallow: {p}' for p in ROBOTS_DISALLOW]
+    lines = ['User-agent: *'] + rules + ['',
+             '# Crawlerii AI sunt bine-veniți. Rezumatul site-ului: https://kronpapir.ro/llms.txt',
+             '# Fiecare articol are și versiune Markdown: adresa articolului + .md']
+    lines += [f'User-agent: {bot}' for bot in AI_CRAWLERS] + rules + ['']
+    lines += ['User-agent: Googlebot'] + rules + ['', 'Sitemap: https://kronpapir.ro/sitemap.xml',
+                                                   'Sitemap: https://kronpapir.ro/news-sitemap.xml', '']
+    return Response('\n'.join(lines), mimetype='text/plain')
 
-User-agent: Googlebot
-Allow: /
-Crawl-delay: 1
 
-User-agent: Bingbot
-Allow: /
-Crawl-delay: 1
-"""
-    return Response(robots_content, mimetype='text/plain')
+@app.route('/llms.txt')
+def llms_txt():
+    """Descrierea site-ului pentru modele de limbaj (https://llmstxt.org)."""
+    return markdown_response(markdown_export.llms_txt(load_articles(limit=200)))
 
 
 # ---------- Sitemap-uri: un index și câte un fișier pe secțiune ----------
