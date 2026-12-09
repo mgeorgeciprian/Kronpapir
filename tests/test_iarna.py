@@ -19,6 +19,12 @@ from sources.iarna.client import IarnaClient, ssl_context
 from web import iarna as iarna_web
 
 TZ = ZoneInfo("Europe/Bucharest")
+
+
+@pytest.fixture(autouse=True)
+def anm_on(monkeypatch):
+    """Testele vechi descriu modul cu ANM pornit; cele pentru IARNA_ANM=off îl schimbă."""
+    monkeypatch.setenv("IARNA_ANM", "on")
 NOW = datetime(2026, 12, 9, 17, 0, tzinfo=TZ)
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -389,3 +395,58 @@ def test_subpages_and_sitemap(site):
 def test_season_bounds():
     assert iarna_web.in_season(date(2026, 11, 15)) and iarna_web.in_season(date(2027, 4, 15))
     assert not iarna_web.in_season(date(2027, 4, 16)) and not iarna_web.in_season(date(2026, 11, 14))
+
+
+# ---------- IARNA_ANM=off (implicit, până la acordul scris al ANM) ----------
+
+def test_anm_switch_defaults_to_off(monkeypatch):
+    monkeypatch.delenv("IARNA_ANM", raising=False)
+    assert iarna_src.anm_enabled() is False
+    monkeypatch.setenv("IARNA_ANM", "on")
+    assert iarna_src.anm_enabled() is True
+
+
+def test_run_off_makes_no_anm_requests(tmp_path, monkeypatch):
+    monkeypatch.setenv("IARNA_ANM", "off")
+    client = FakeClient(_pages())
+    report = iarna_src.run(data_dir=tmp_path, now=NOW, client=client, only=("anm", "trafic", "poiana"))
+    assert not any("meteoromania" in u for u in client.calls)
+    assert report["anm"] == {"skipped": "IARNA_ANM=off"}
+    status = json.loads((tmp_path / "iarna" / "status.json").read_text(encoding="utf-8"))
+    assert not status["warnings"] and not status["snow"] and status["lifts"] and status["roads"]
+    assert not any(k.startswith("anm") for k in status["sources"])
+
+
+def test_pages_off_hide_anm_even_with_old_anm_data(site, monkeypatch):
+    client = site(NOW.replace(hour=17, minute=30))      # datele au fost colectate cu ANM pornit
+    monkeypatch.setenv("IARNA_ANM", "off")
+    html = _text(client.get("/iarna-brasov"))
+    assert "Cod portocaliu" not in html and "Informare" not in html
+    assert "Stratul de zăpadă" not in html and "3 cm" not in html
+    assert 'href="https://www.meteoromania.ro/avertizari/"' in html
+    assert "Nu avem date proaspete" not in html
+    assert "Teleski Bradul" in html and "circulație oprită pe DN 1" in html
+    head = html.split("</head>")[0]
+    assert "ANM" not in head and "avertiz" not in head.lower() and "zăpad" not in head
+    assert "avertizari-meteo" not in html
+    assert client.get("/iarna-brasov/avertizari-meteo").status_code == 404
+    partii = _text(client.get("/iarna-brasov/partii-poiana-brasov"))
+    assert "ANM" not in partii.split("</head>")[0] and "zăpad" not in partii.split("</head>")[0]
+    assert "Stratul de zăpadă" not in partii and "stațiile ANM" not in partii
+    with _app(Path("/nonexistent")).app_context():
+        locs = [e["loc"] for e in iarna_web.sitemap_entries()]
+    assert "https://kronpapir.ro/iarna-brasov/avertizari-meteo" not in locs and len(locs) == 3
+
+
+def test_stale_off_only_roads_and_lifts(site, monkeypatch):
+    client = site(datetime(2026, 12, 10, 9, 0, tzinfo=TZ))
+    monkeypatch.setenv("IARNA_ANM", "off")
+    html = _text(client.get("/iarna-brasov"))
+    assert html.count("Nu avem date proaspete") == 2      # drumuri, instalații; nimic despre ANM
+
+
+def test_pages_on_keep_anm(site):
+    client = site(NOW.replace(hour=17, minute=30))
+    assert client.get("/iarna-brasov/avertizari-meteo").status_code == 200
+    head = _text(client.get("/iarna-brasov")).split("</head>")[0]
+    assert "avertizările ANM" in head

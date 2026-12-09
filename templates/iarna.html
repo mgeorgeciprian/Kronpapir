@@ -132,6 +132,7 @@
       </table>
       <p class="ia-note">Operatorul publică starea instalațiilor, nu și a pârtiilor, și nu spune la ce oră a actualizat-o; ora de mai sus e cea la care am citit noi pagina.</p>
     {% endif %}
+    {% if v.anm_on %}
     <h3>Stratul de zăpadă măsurat de ANM</h3>
     {% if not b.snow_source.fresh %}
       {{ stale_box(b.snow_source, 'stratul de zăpadă', 'https://www.meteoromania.ro/', 'meteoromania.ro') }}
@@ -141,10 +142,11 @@
     {% else %}
       <p class="ia-empty">Stațiile ANM din județ nu raportează acum strat de zăpadă.</p>
     {% endif %}
+    {% endif %}
     <h3>Predeal, Bunloc, Pârâul Rece</h3>
     <p class="ia-note">Nu am găsit o sursă oficială care să publice zilnic starea pârtiilor din Predeal (Clăbucet), Bunloc (Săcele) și Pârâul Rece, așa că nu afișăm informații neconfirmate despre ele. Le adăugăm când operatorii sau primăriile vor publica starea online.</p>
   {% endif %}
-  {% if not full %}<p class="ia-more"><a href="{{ hub_path }}/{{ pages.partii.slug }}">Instalațiile și zăpada, pe larg →</a></p>{% endif %}
+  {% if not full %}<p class="ia-more"><a href="{{ hub_path }}/{{ pages.partii.slug }}">{{ 'Instalațiile și zăpada, pe larg' if v.anm_on else 'Instalațiile din Poiana Brașov, pe larg' }} →</a></p>{% endif %}
 </section>
 {%- endmacro %}
 
@@ -152,9 +154,9 @@
 <div class="main-container" style="display:block"><section class="section">
   <h1 class="section-title">{{ meta.h1 }}</h1>
   {% if not kind %}
-  <p class="ia-intro">Ce trebuie să știi azi, {{ v.today }}, despre iarna din județul Brașov: dacă ANM a dat cod de ninsoare, viscol sau ger, ce drumuri sunt închise ori îngreunate și ce instalații funcționează în Poiana Brașov. Citim sursele oficiale de mai multe ori pe zi; la fiecare bloc scrie când l-am actualizat, iar datele vechi nu le mai afișăm.</p>
+  {% if v.anm_on %}<p class="ia-intro">Ce trebuie să știi azi, {{ v.today }}, despre iarna din județul Brașov: dacă ANM a dat cod de ninsoare, viscol sau ger, ce drumuri sunt închise ori îngreunate și ce instalații funcționează în Poiana Brașov. Citim sursele oficiale de mai multe ori pe zi; la fiecare bloc scrie când l-am actualizat, iar datele vechi nu le mai afișăm.</p>{% else %}<p class="ia-intro">Ce trebuie să știi azi, {{ v.today }}, despre iarna din județul Brașov: ce drumuri sunt închise ori îngreunate și ce instalații funcționează în Poiana Brașov. Citim sursele oficiale de mai multe ori pe zi; la fiecare bloc scrie când l-am actualizat, iar datele vechi nu le mai afișăm.</p>{% endif %}
   {% elif kind == 'partii' %}
-  <p class="ia-intro">Starea telecabinelor, telescaunelor și teleschiurilor din Poiana Brașov, așa cum o publică operatorul lor, plus stratul de zăpadă măsurat de stațiile ANM din județ. Verifică și la casele de bilete înainte să urci: starea se poate schimba în timpul zilei.</p>
+  <p class="ia-intro">Starea telecabinelor, telescaunelor și teleschiurilor din Poiana Brașov, așa cum o publică operatorul lor{% if v.anm_on %}, plus stratul de zăpadă măsurat de stațiile ANM din județ{% endif %}. Verifică și la casele de bilete înainte să urci: starea se poate schimba în timpul zilei.</p>
   {% elif kind == 'avertizari' %}
   <p class="ia-intro">Avertizările Administrației Naționale de Meteorologie care cuprind județul Brașov sau o zonă din el: codul, unde se aplică, ce fenomene anunță și cât țin. Pentru textul complet și hartă, deschide mesajul ANM.</p>
   {% else %}
@@ -169,7 +171,7 @@
   {% if not v.has_data %}
     <p class="ia-stale">Încă nu avem date pentru această pagină. Până atunci: <a href="https://www.meteoromania.ro/avertizari/" rel="noopener nofollow" target="_blank">avertizările ANM</a>, <a href="https://politiaromana.ro/ro/info-trafic" rel="noopener nofollow" target="_blank">INFOTRAFIC</a>, <a href="https://www.discoverpoiana.ro/ro/instalatii-poiana-brasov" rel="noopener nofollow" target="_blank">instalațiile din Poiana Brașov</a>.</p>
   {% elif not kind %}
-    {{ block_warnings(False) }}
+    {% if v.anm_on %}{{ block_warnings(False) }}{% else %}<p class="ia-note" id="avertizari">Avertizările meteo oficiale pentru județul Brașov (cod galben, portocaliu, roșu) le găsești pe site-ul ANM: <a href="https://www.meteoromania.ro/avertizari/" rel="noopener nofollow" target="_blank">meteoromania.ro/avertizari</a>.</p>{% endif %}
     {{ block_roads(False) }}
     {{ block_ski(False) }}
   {% elif kind == 'avertizari' %}

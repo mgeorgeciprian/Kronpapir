@@ -4,6 +4,8 @@ Datele vin din data/iarna/status.json și data/iarna/arhiva.json, scrise de `pyt
 Regula paginii: nu arătăm date vechi ca și cum ar fi actuale. Fiecare bloc are pragul lui
 (`STALE`); peste prag blocul spune că nu avem date proaspete și trimite la sursa oficială.
 În afara sezonului (16 aprilie – 14 noiembrie) blocul de pârtii spune că sezonul s-a încheiat.
+Cu IARNA_ANM=off (implicit) nu afișăm nimic de la ANM: nici avertizări, nici strat de zăpadă; pagina
+de avertizări dă 404 și iese din sitemap, iar hub-ul trimite la meteoromania.ro într-un singur rând.
 """
 import json
 import threading
@@ -14,6 +16,7 @@ from zoneinfo import ZoneInfo
 from flask import Blueprint, abort, current_app, render_template
 
 from editorial.presentation import SITE_NAME, SITE_URL
+from sources.iarna import anm_enabled
 
 TZ = ZoneInfo("Europe/Bucharest")
 HUB_PATH = "/iarna-brasov"
@@ -55,6 +58,30 @@ PAGES = {
         "description": "Drumurile din județul Brașov cu circulație oprită sau îngreunată, după Centrul INFOTRAFIC al Poliției Române, cu ora anunțului și link la fiecare comunicat.",
     },
 }
+
+# Fără ANM (IARNA_ANM=off): textele nu mai promit avertizări sau strat de zăpadă.
+PARTII_OFF = {
+    "title": "Pârtii deschise Poiana Brașov azi: instalații și orar",
+    "description": "Ce instalații de schi funcționează azi în Poiana Brașov (telecabine, telescaune, teleschiuri), cu orar și altitudine, după site-ul operatorului. Actualizat de mai multe ori pe zi.",
+}
+HUB_DESCRIPTION_OFF = ("Iarna în județul Brașov: ce instalații de schi funcționează în Poiana Brașov și ce drumuri "
+                       "sunt închise sau îngreunate, din surse oficiale, cu ora actualizării.")
+HUB_TITLE = {True: "Iarna în Brașov: pârtii, avertizări meteo, drumuri",
+             False: "Iarna în Brașov: pârtii Poiana Brașov și drumuri închise"}
+
+
+def pages():
+    """Paginile active: fără ANM nu există pagina de avertizări, iar pagina de pârtii nu promite zăpada."""
+    if anm_enabled():
+        return PAGES
+    out = {k: dict(p) for k, p in PAGES.items() if k != "avertizari"}
+    out["partii"].update(PARTII_OFF)
+    return out
+
+
+def hub_description():
+    return HUB_DESCRIPTION if anm_enabled() else HUB_DESCRIPTION_OFF
+
 
 bp = Blueprint("iarna", __name__)
 _cache = {}
@@ -199,10 +226,15 @@ def ski_block(status, now):
 def view(now=None):
     now = now or now_local()
     status, archive = load_status(), load_archive()
+    anm_on = anm_enabled()
+    ski = ski_block(status, now)
+    if not anm_on:
+        ski.update(snow=[], snow_source=None)
     return {
-        "warnings": warnings_block(status, archive, now),
+        "anm_on": anm_on,
+        "warnings": warnings_block(status, archive, now) if anm_on else None,
         "roads": roads_block(status, archive, now),
-        "ski": ski_block(status, now),
+        "ski": ski,
         "updated": fmt_dt(status.get("updated")),
         "updated_iso": status.get("updated"),
         "has_data": bool(status),
@@ -220,7 +252,7 @@ def breadcrumbs(kind=None):
     items = [{"@type": "ListItem", "position": 1, "name": SITE_NAME, "item": SITE_URL + "/"},
              {"@type": "ListItem", "position": 2, "name": "Iarna în Brașov", "item": page_url()}]
     if kind:
-        items.append({"@type": "ListItem", "position": 3, "name": PAGES[kind]["h1"], "item": page_url(kind)})
+        items.append({"@type": "ListItem", "position": 3, "name": pages()[kind]["h1"], "item": page_url(kind)})
     return {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": items}
 
 
@@ -231,7 +263,7 @@ def _iso_tz(value):
 
 def jsonld(v, kind=None):
     """WebPage + BreadcrumbList; avertizările și drumurile ca SpecialAnnouncement; Poiana ca SkiResort."""
-    meta = PAGES[kind] if kind else {"title": "Iarna în Brașov", "description": HUB_DESCRIPTION}
+    meta = pages()[kind] if kind else {"title": "Iarna în Brașov", "description": hub_description()}
     page = {"@context": "https://schema.org", "@type": "WebPage", "name": meta["title"],
             "description": meta["description"], "url": page_url(kind), "inLanguage": "ro",
             "isPartOf": {"@type": "WebSite", "name": SITE_NAME, "url": SITE_URL}}
@@ -239,7 +271,7 @@ def jsonld(v, kind=None):
         page["dateModified"] = v["updated_iso"]
     out = [page, breadcrumbs(kind)]
     area = {"@type": "AdministrativeArea", "name": "Județul Brașov"}
-    if kind in (None, "avertizari"):
+    if kind in (None, "avertizari") and v.get("warnings"):
         for w in v["warnings"]["items"]:
             name = f"{w.get('type_name') or 'Avertizare'}" + (f": cod {w['code']}" if w.get("code") else "")
             ann = {"@context": "https://schema.org", "@type": "SpecialAnnouncement", "name": name,
@@ -280,7 +312,7 @@ def sitemap_entries():
         updated = ""
     lastmod = updated or date.today().isoformat()
     entries = [{"loc": page_url(), "lastmod": lastmod, "changefreq": "hourly", "priority": "0.8"}]
-    for kind in PAGES:
+    for kind in pages():
         entries.append({"loc": page_url(kind), "lastmod": lastmod, "changefreq": "hourly", "priority": "0.7"})
     return entries
 
@@ -289,10 +321,10 @@ def sitemap_entries():
 
 def _render(kind=None):
     v = view()
-    meta = PAGES.get(kind) or {"title": "Iarna în Brașov: pârtii, avertizări meteo, drumuri",
-                               "h1": "Iarna în Brașov", "description": HUB_DESCRIPTION}
+    meta = pages().get(kind) or {"title": HUB_TITLE[v["anm_on"]], "h1": "Iarna în Brașov",
+                                 "description": hub_description()}
     return render_template(
-        "iarna.html", v=v, kind=kind, meta=meta, pages=PAGES, hub_path=HUB_PATH,
+        "iarna.html", v=v, kind=kind, meta=meta, pages=pages(), hub_path=HUB_PATH,
         canonical=page_url(kind), jsonld=jsonld(v, kind),
         categories=current_app.config.get("KP_CATEGORIES", {}),
     )
@@ -305,7 +337,7 @@ def hub():
 
 @bp.route(f"{HUB_PATH}/<slug>")
 def section(slug):
-    kind = next((k for k, p in PAGES.items() if p["slug"] == slug), None)
+    kind = next((k for k, p in pages().items() if p["slug"] == slug), None)
     if not kind:
         abort(404)
     return _render(kind)
