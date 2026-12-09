@@ -72,3 +72,12 @@ def test_facebook_skips_unreviewed_editorials():
     assert "editorial" not in select_articles(arts, H(), "editorial")
     arts[0]["reviewed_by"] = "George"
     assert select_articles(arts, H(), "editorial")["editorial"]["id"] == "e1"
+
+
+def test_index_approval_lifts_noindex_but_not_byline():
+    from editorial import presentation as pres
+    art = {"source_type": "editorial", "reviewed_by": "", "reviewed_at": "", "title": "E"}
+    assert pres.should_noindex(art)
+    art["index_approved_by"] = "George"
+    assert not pres.should_noindex(art)
+    assert "verificare umană" not in pres.byline(art)["text"]

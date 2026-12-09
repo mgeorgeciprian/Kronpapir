@@ -76,6 +76,8 @@ def should_noindex(article: dict) -> bool:
         return True
     if not noindex_rewrites_enabled():
         return False
+    if article.get("index_approved_by"):  # George a cerut indexarea, fără să fi citit textul (nu e „verificare umană”)
+        return False
     return source_type(article) in ("rescriere_veche", "editorial") and not is_reviewed(article)
 
 
