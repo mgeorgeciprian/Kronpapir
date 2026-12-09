@@ -1,0 +1,318 @@
+"""Iarna în Brașov: hub-ul /iarna-brasov și cele trei pagini (pârtii, avertizări ANM, drumuri).
+
+Datele vin din data/iarna/status.json și data/iarna/arhiva.json, scrise de `python -m sources.iarna`.
+Regula paginii: nu arătăm date vechi ca și cum ar fi actuale. Fiecare bloc are pragul lui
+(`STALE`); peste prag blocul spune că nu avem date proaspete și trimite la sursa oficială.
+În afara sezonului (16 aprilie – 14 noiembrie) blocul de pârtii spune că sezonul s-a încheiat.
+"""
+import json
+import threading
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from flask import Blueprint, abort, current_app, render_template
+
+from editorial.presentation import SITE_NAME, SITE_URL
+
+TZ = ZoneInfo("Europe/Bucharest")
+HUB_PATH = "/iarna-brasov"
+DEFAULT_DIR = Path(__file__).resolve().parent.parent / "data" / "iarna"
+
+# Cât timp e „proaspătă” fiecare sursă (scraperul rulează la 3 ore; o rulare ratată e tolerată).
+STALE = {
+    "anm": timedelta(hours=6),
+    "anm_nowcasting": timedelta(hours=6),
+    "trafic": timedelta(hours=6),
+    "poiana": timedelta(hours=12),
+    "anm_statii": timedelta(hours=12),
+}
+ROAD_ACTIVE_FOR = timedelta(hours=24)   # „Activ” la Poliție, dar mai vechi de 24 h: nu-l mai dăm ca actual
+RECENT_ARCHIVE_DAYS = 7
+SEASON_START = (11, 15)                 # sezonul de iarnă: 15 noiembrie – 15 aprilie
+SEASON_END = (4, 15)
+
+MONTHS = ["ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august",
+          "septembrie", "octombrie", "noiembrie", "decembrie"]
+
+PAGES = {
+    "partii": {
+        "slug": "partii-poiana-brasov",
+        "h1": "Pârtii și instalații deschise în Poiana Brașov",
+        "title": "Pârtii deschise Poiana Brașov azi: instalații și zăpadă",
+        "description": "Ce instalații de schi funcționează azi în Poiana Brașov (telecabine, telescaune, teleschiuri), cu orar, după operator, și stratul de zăpadă măsurat de ANM la Predeal, Brașov și Vârful Omu.",
+    },
+    "avertizari": {
+        "slug": "avertizari-meteo",
+        "h1": "Avertizări meteo ANM pentru județul Brașov",
+        "title": "Cod galben, portocaliu sau roșu în Brașov: avertizări ANM",
+        "description": "Avertizările meteorologice ANM valabile acum pentru județul Brașov: codul, zona din județ, fenomenele și intervalul, cu link la mesajul oficial. Actualizat de mai multe ori pe zi.",
+    },
+    "drumuri": {
+        "slug": "drumuri",
+        "h1": "Drumuri închise și trafic îngreunat în județul Brașov",
+        "title": "Drumuri închise în Brașov: DN1, DN1A, DN73, Transfăgărășan",
+        "description": "Drumurile din județul Brașov cu circulație oprită sau îngreunată, după Centrul INFOTRAFIC al Poliției Române, cu ora anunțului și link la fiecare comunicat.",
+    },
+}
+
+bp = Blueprint("iarna", __name__)
+_cache = {}
+_lock = threading.Lock()
+
+
+# ---------- date ----------
+
+def data_dir():
+    return Path(current_app.config.get("IARNA_DATA_DIR") or DEFAULT_DIR)
+
+
+def _read(path, default):
+    """Citește fișierul o singură dată pe versiune (cheie: mtime + mărime)."""
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        return default
+    key = (st.st_mtime_ns, st.st_size)
+    with _lock:
+        hit = _cache.get(str(path))
+        if hit and hit[0] == key:
+            return hit[1]
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            current_app.logger.error("%s nu e JSON valid", path)
+            data = default
+        _cache[str(path)] = (key, data)
+        return data
+
+
+def load_status():
+    return _read(data_dir() / "status.json", {})
+
+
+def load_archive():
+    return _read(data_dir() / "arhiva.json", {})
+
+
+def now_local():
+    return datetime.now(TZ)
+
+
+def _local(iso):
+    """Ora României, fără fus, ca să comparăm cu orele din surse."""
+    if not iso:
+        return None
+    try:
+        dt = datetime.fromisoformat(iso)
+    except ValueError:
+        return None
+    return dt.astimezone(TZ).replace(tzinfo=None) if dt.tzinfo else dt
+
+
+def in_season(day):
+    md = (day.month, day.day)
+    return md >= SEASON_START or md <= SEASON_END
+
+
+def fmt_dt(iso):
+    """„9 decembrie 2026, 19:06”."""
+    dt = _local(iso)
+    if not dt:
+        return None
+    return f"{dt.day} {MONTHS[dt.month - 1]} {dt.year}, {dt:%H:%M}"
+
+
+def fmt_day(iso):
+    dt = _local(iso)
+    return f"{dt.day} {MONTHS[dt.month - 1]}" if dt else None
+
+
+def source_state(status, key, now):
+    """{name, url, fetched_at, updated (text), fresh, error} pentru o sursă."""
+    src = dict((status.get("sources") or {}).get(key) or {})
+    fetched = _local(src.get("fetched_at"))
+    local_now = now.astimezone(TZ).replace(tzinfo=None)
+    src["fresh"] = bool(fetched and local_now - fetched <= STALE[key])
+    src["updated"] = fmt_dt(src.get("fetched_at"))
+    return src
+
+
+# ---------- blocuri ----------
+
+def warnings_block(status, archive, now):
+    src = source_state(status, "anm", now)
+    nowc = source_state(status, "anm_nowcasting", now)
+    local_now = now.astimezone(TZ).replace(tzinfo=None)
+    items, national = [], []
+    if src["fresh"]:
+        for w in status.get("warnings") or []:
+            if w.get("source_url", "").endswith("nowcasting-xml.php") and not nowc["fresh"]:
+                continue
+            end = _local(w.get("expires"))
+            if end and end <= local_now:
+                continue
+            (national if w.get("scope") == "național" else items).append(w)
+    cutoff = (now.date() - timedelta(days=RECENT_ARCHIVE_DAYS)).isoformat()
+    ended = [w for w in (archive.get("warnings") or {}).values()
+             if w.get("scope") != "național" and (w.get("archived_at") or "") >= cutoff]
+    ended.sort(key=lambda w: w.get("expires") or "", reverse=True)
+    top = max((w.get("code") for w in items), key=lambda c: {"galben": 1, "portocaliu": 2, "roșu": 3}.get(c, 0),
+              default=None)
+    return {"source": src, "items": items, "national": national, "ended": ended[:20], "top": top}
+
+
+def roads_block(status, archive, now):
+    src = source_state(status, "trafic", now)
+    local_now = now.astimezone(TZ).replace(tzinfo=None)
+    active, recent = [], []
+    if src["fresh"]:
+        for r in status.get("roads") or []:
+            pub = _local(r.get("published"))
+            if r.get("status") == "activ" and pub and local_now - pub <= ROAD_ACTIVE_FOR:
+                active.append(r)
+            else:
+                recent.append(r)
+    cutoff = (now.date() - timedelta(days=RECENT_ARCHIVE_DAYS)).isoformat()
+    older = [r for r in (archive.get("roads") or {}).values() if (r.get("published") or "")[:10] >= cutoff]
+    older.sort(key=lambda r: r.get("published") or "", reverse=True)
+    return {"source": src, "active": active, "recent": recent, "older": older[:20]}
+
+
+def ski_block(status, now):
+    season = in_season(now.date())
+    lifts_src = source_state(status, "poiana", now)
+    snow_src = source_state(status, "anm_statii", now)
+    lifts = (status.get("lifts") or []) if season and lifts_src["fresh"] else []
+    snow = [s for s in (status.get("snow") or []) if s.get("snow_cm") is not None] \
+        if season and snow_src["fresh"] else []
+    return {
+        "season": season,
+        "source": lifts_src,
+        "snow_source": snow_src,
+        "lifts": lifts,
+        "open": [l for l in lifts if l.get("status") == "deschis"],
+        "snow": snow,
+    }
+
+
+def view(now=None):
+    now = now or now_local()
+    status, archive = load_status(), load_archive()
+    return {
+        "warnings": warnings_block(status, archive, now),
+        "roads": roads_block(status, archive, now),
+        "ski": ski_block(status, now),
+        "updated": fmt_dt(status.get("updated")),
+        "updated_iso": status.get("updated"),
+        "has_data": bool(status),
+        "today": f"{now.day} {MONTHS[now.month - 1]} {now.year}",
+    }
+
+
+# ---------- SEO ----------
+
+def page_url(kind=None):
+    return SITE_URL + HUB_PATH + (f"/{PAGES[kind]['slug']}" if kind else "")
+
+
+def breadcrumbs(kind=None):
+    items = [{"@type": "ListItem", "position": 1, "name": SITE_NAME, "item": SITE_URL + "/"},
+             {"@type": "ListItem", "position": 2, "name": "Iarna în Brașov", "item": page_url()}]
+    if kind:
+        items.append({"@type": "ListItem", "position": 3, "name": PAGES[kind]["h1"], "item": page_url(kind)})
+    return {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": items}
+
+
+def _iso_tz(value):
+    dt = _local(value)
+    return dt.replace(tzinfo=TZ).isoformat() if dt else None
+
+
+def jsonld(v, kind=None):
+    """WebPage + BreadcrumbList; avertizările și drumurile ca SpecialAnnouncement; Poiana ca SkiResort."""
+    meta = PAGES[kind] if kind else {"title": "Iarna în Brașov", "description": HUB_DESCRIPTION}
+    page = {"@context": "https://schema.org", "@type": "WebPage", "name": meta["title"],
+            "description": meta["description"], "url": page_url(kind), "inLanguage": "ro",
+            "isPartOf": {"@type": "WebSite", "name": SITE_NAME, "url": SITE_URL}}
+    if v["updated_iso"]:
+        page["dateModified"] = v["updated_iso"]
+    out = [page, breadcrumbs(kind)]
+    area = {"@type": "AdministrativeArea", "name": "Județul Brașov"}
+    if kind in (None, "avertizari"):
+        for w in v["warnings"]["items"]:
+            name = f"{w.get('type_name') or 'Avertizare'}" + (f": cod {w['code']}" if w.get("code") else "")
+            ann = {"@context": "https://schema.org", "@type": "SpecialAnnouncement", "name": name,
+                   "url": w.get("link"),
+                   "spatialCoverage": area, "datePosted": _iso_tz(w.get("issued")),
+                   "expires": _iso_tz(w.get("expires"))}
+            if w.get("phenomena"):
+                ann["text"] = ", ".join(w["phenomena"]) + (f"; {', '.join(w['areas'])}" if w.get("areas") else "")
+            out.append({k: val for k, val in ann.items() if val})
+    if kind in (None, "drumuri"):
+        for r in v["roads"]["active"]:
+            out.append({k: val for k, val in {
+                "@context": "https://schema.org", "@type": "SpecialAnnouncement", "name": r["title"],
+                "url": r["source_url"], "datePosted": _iso_tz(r.get("published")),
+                "spatialCoverage": area, "text": r.get("summary")}.items() if val})
+    if kind in (None, "partii"):
+        resort = {"@context": "https://schema.org", "@type": "SkiResort", "name": "Poiana Brașov",
+                  "address": {"@type": "PostalAddress", "addressLocality": "Brașov",
+                              "addressRegion": "Județul Brașov", "addressCountry": "RO"},
+                  "containedInPlace": area}
+        if v["ski"]["lifts"]:
+            resort["amenityFeature"] = [{"@type": "LocationFeatureSpecification", "name": l["name"],
+                                         "value": l.get("status") == "deschis"} for l in v["ski"]["lifts"]]
+        out.append(resort)
+    return out
+
+
+HUB_DESCRIPTION = ("Iarna în județul Brașov, într-o singură pagină: instalațiile deschise în Poiana Brașov, "
+                   "avertizările ANM (cod galben, portocaliu, roșu) și drumurile închise sau îngreunate, "
+                   "din surse oficiale, cu ora actualizării.")
+
+
+def sitemap_entries():
+    """Pentru sitemap.xml: hub-ul și cele trei pagini."""
+    try:
+        updated = (load_status().get("updated") or "")[:10]
+    except Exception:
+        updated = ""
+    lastmod = updated or date.today().isoformat()
+    entries = [{"loc": page_url(), "lastmod": lastmod, "changefreq": "hourly", "priority": "0.8"}]
+    for kind in PAGES:
+        entries.append({"loc": page_url(kind), "lastmod": lastmod, "changefreq": "hourly", "priority": "0.7"})
+    return entries
+
+
+# ---------- rute ----------
+
+def _render(kind=None):
+    v = view()
+    meta = PAGES.get(kind) or {"title": "Iarna în Brașov: pârtii, avertizări meteo, drumuri",
+                               "h1": "Iarna în Brașov", "description": HUB_DESCRIPTION}
+    return render_template(
+        "iarna.html", v=v, kind=kind, meta=meta, pages=PAGES, hub_path=HUB_PATH,
+        canonical=page_url(kind), jsonld=jsonld(v, kind),
+        categories=current_app.config.get("KP_CATEGORIES", {}),
+    )
+
+
+@bp.route(HUB_PATH)
+def hub():
+    return _render()
+
+
+@bp.route(f"{HUB_PATH}/<slug>")
+def section(slug):
+    kind = next((k for k, p in PAGES.items() if p["slug"] == slug), None)
+    if not kind:
+        abort(404)
+    return _render(kind)
+
+
+def register(app, categories):
+    app.config.setdefault("KP_CATEGORIES", categories)
+    app.register_blueprint(bp)
+    app.add_template_global(fmt_dt, "iarna_dt")
+    app.add_template_global(fmt_day, "iarna_day")
