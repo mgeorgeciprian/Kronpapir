@@ -154,25 +154,42 @@ def load_raw(hours, now=None):
 
 
 def load_official(hours, now=None):
-    """Anunțurile noi din data/avarii/store.json (apă, curent, gaz), ca surse oficiale."""
+    """Anunțurile oficiale noi din data/avarii/store.json (python -m sources.avarii), ca surse.
+
+    Doar apă și gaz: întreruperile de curent sunt multe și mici, stau pe /avarii-brasov.
+    Lista zilnică de intervenții a Apa Brașov (fără oprire de apă anunțată) și cele rezolvate se sar.
+    """
     now = now or datetime.now()
     try:
         store = json.loads(AVARII_STORE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    items = store.get("items", store) if isinstance(store, dict) else store
+    items = store.get("items", {}) if isinstance(store, dict) else store
+    items = list(items.values()) if isinstance(items, dict) else list(items or [])
     out = []
-    for it in items if isinstance(items, list) else []:
+    for it in items:
+        if it.get("tip") not in ("apa", "gaz") or it.get("interventii"):
+            continue
+        if str(it.get("status") or "").lower().startswith("rezolvat"):
+            continue
         seen = _date({"date": it.get("first_seen")})
         if seen is None or now - seen.replace(tzinfo=None) > timedelta(hours=hours):
             continue
-        url = it.get("source_url") or it.get("url")
+        url = it.get("source_url")
         if not url:
             continue
-        parts = [f"{k}: {v}" for k, v in it.items() if v and k not in ("source_url", "url", "first_seen", "id")]
-        out.append({"title": it.get("title") or f"Întrerupere {it.get('tip', '')} {it.get('localitate', '')}".strip(),
-                    "content": "\n".join(parts), "source": it.get("source") or it.get("source_name") or "anunț oficial",
-                    "url": url, "date": it.get("first_seen"), "_topic": it.get("tip") or "apa", "_official": True})
+        what = "Oprire apă" if it["tip"] == "apa" else "Întrerupere gaze"
+        place = it.get("localitate") or ""
+        streets = ", ".join(it.get("strazi") or [])
+        lines = [f"{what}: {it.get('titlu_sursa') or ''}", f"Localitate: {place or 'nepublicată'}",
+                 f"Străzi/zonă: {streets or 'nepublicate'}", f"De la: {it.get('start') or 'nepublicat'}",
+                 f"Până la: {it.get('end') or 'nepublicat'}", f"Motiv: {it.get('motiv') or 'nepublicat'}",
+                 f"Stare: {it.get('status') or 'nepublicată'}"]
+        if it.get("clienti"):
+            lines.append(f"Clienți afectați: {it['clienti']}")
+        out.append({"title": f"{what} {place} {streets[:80]}".strip(), "content": "\n".join(lines),
+                    "source": it.get("source_name") or "anunț oficial", "url": url,
+                    "date": it.get("first_seen"), "_topic": it["tip"], "_official": True})
     return out
 
 

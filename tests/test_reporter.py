@@ -122,3 +122,20 @@ def test_run_writes_once_and_remembers_sources(tmp_path, monkeypatch):
     assert r.run(18, 4, reporter=rep, now=NOW)["written"] == 1
     assert len(list((tmp_path / "processed").glob("*.json"))) == 1
     assert r.run(18, 4, reporter=rep, now=NOW)["written"] == 0
+
+
+def test_official_water_and_gas_items_become_sources(tmp_path, monkeypatch):
+    store_file = tmp_path / "store.json"
+    base = {"localitate": "Brașov", "strazi": ["Str. Lungă"], "start": "2026-12-10T08:00", "end": "2026-12-10T16:00",
+            "motiv": "Lucrări", "status": "Programată", "source_name": "Compania Apa Brașov",
+            "first_seen": (NOW - timedelta(hours=1)).isoformat()}
+    store_file.write_text(json.dumps({"items": {
+        "a": dict(base, tip="apa", source_url="https://apa/1"),
+        "b": dict(base, tip="apa", interventii=True, source_url="https://apa/2"),
+        "c": dict(base, tip="curent", source_url="https://deer/3"),
+        "d": dict(base, tip="apa", status="Rezolvat", source_url="https://apa/4"),
+    }}, ensure_ascii=False))
+    monkeypatch.setattr(r, "AVARII_STORE", store_file)
+    got = r.load_official(18, NOW)
+    assert [g["url"] for g in got] == ["https://apa/1"]
+    assert got[0]["_official"] and "Str. Lungă" in got[0]["content"]

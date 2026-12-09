@@ -30,6 +30,7 @@ from editorial import store as editorial_store  # noqa: E402
 from editorial import markdown_export  # noqa: E402
 from web import jobs as jobs_web  # noqa: E402
 from web import business as business_web  # noqa: E402
+from web import avarii as avarii_web  # noqa: E402
 
 app = Flask(__name__, template_folder='../templates', static_folder='../static')
 app.config['JSON_SORT_KEYS'] = False
@@ -2267,6 +2268,8 @@ jobs_web.register(app, CATEGORIES)
 
 # Afaceri în Brașov: firme (ONRC), licitații, joburi, știri economice (web/business.py)
 business_web.register(app, CATEGORIES, load_articles)
+# Avarii apă, curent, gaz în județul Brașov (web/avarii.py, date din python -m sources.avarii)
+avarii_web.register(app, CATEGORIES)
 
 
 # ============================================================
@@ -2465,6 +2468,10 @@ def _sitemap_page_entries():
     entries = [{'loc': SITEMAP_BASE + p, 'lastmod': today} for p in paths]
     try:
         entries += business_web.locality_sitemap_entries()
+    except Exception:
+        pass
+    try:
+        entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in avarii_web.sitemap_entries()]
     except Exception:
         pass
     try:
