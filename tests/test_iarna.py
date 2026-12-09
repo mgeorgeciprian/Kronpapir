@@ -436,7 +436,8 @@ def test_pages_off_hide_anm_even_with_old_anm_data(site, monkeypatch):
     assert "Stratul de zăpadă" not in partii and "stațiile ANM" not in partii
     with _app(Path("/nonexistent")).app_context():
         locs = [e["loc"] for e in iarna_web.sitemap_entries()]
-    assert "https://kronpapir.ro/iarna-brasov/avertizari-meteo" not in locs and len(locs) == 3
+    assert "https://kronpapir.ro/iarna-brasov/avertizari-meteo" not in locs and len(locs) == 4
+    assert "https://kronpapir.ro/iarna-brasov/autobuz-20-poiana-brasov" in locs
 
 
 def test_stale_off_only_roads_and_lifts(site, monkeypatch):

@@ -17,6 +17,7 @@ from flask import Blueprint, abort, current_app, render_template
 
 from editorial.presentation import SITE_NAME, SITE_URL
 from sources.iarna import anm_enabled
+from sources.iarna import autobuz
 from sources.iarna import meteoalarm
 
 TZ = ZoneInfo("Europe/Bucharest")
@@ -32,7 +33,10 @@ STALE = {
     "anm_statii": timedelta(hours=12),
     # MeteoAlarm cere întârziere sub 10 minute; cronul rulează la 3 minute, deci tolerăm o rulare ratată
     "meteoalarm": timedelta(minutes=8),
+    # orarul RAT se schimbă rar; îl citim de câteva ori pe zi și îl arătăm până la 3 zile de la ultima citire
+    "autobuz": timedelta(days=3),
 }
+BUS_NEXT = 4                            # câte plecări arătăm la „următoarele”
 ROAD_ACTIVE_FOR = timedelta(hours=24)   # „Activ” la Poliție, dar mai vechi de 24 h: nu-l mai dăm ca actual
 RECENT_ARCHIVE_DAYS = 7
 SEASON_START = (11, 15)                 # sezonul de iarnă: 15 noiembrie – 15 aprilie
@@ -60,6 +64,12 @@ PAGES = {
         "title": "Drumuri închise în Brașov: DN1, DN1A, DN73, Transfăgărășan",
         "description": "Drumurile din județul Brașov cu circulație oprită sau îngreunată, după Centrul INFOTRAFIC al Poliției Române, cu ora anunțului și link la fiecare comunicat.",
     },
+    "autobuz": {
+        "slug": "autobuz-20-poiana-brasov",
+        "h1": "Autobuzul 20 spre Poiana Brașov: program și următoarele plecări",
+        "title": "Autobuz 20 Poiana Brașov: program RAT de la Livada Poștei",
+        "description": "Programul autobuzului 20 RAT Brașov între Livada Poștei și Poiana Brașov, în zilele lucrătoare și în weekend, cu următoarele plecări din ambele capete. După afișajul oficial RAT.",
+    },
 }
 
 # Fără ANM (IARNA_ANM=off): textele nu mai promit avertizări sau strat de zăpadă.
@@ -67,8 +77,8 @@ PARTII_OFF = {
     "title": "Pârtii deschise Poiana Brașov azi: instalații și orar",
     "description": "Ce instalații de schi funcționează azi în Poiana Brașov (telecabine, telescaune, teleschiuri), cu orar și altitudine, după site-ul operatorului. Actualizat de mai multe ori pe zi.",
 }
-HUB_DESCRIPTION_OFF = ("Iarna în județul Brașov: ce instalații de schi funcționează în Poiana Brașov și ce drumuri "
-                       "sunt închise sau îngreunate, din surse oficiale, cu ora actualizării.")
+HUB_DESCRIPTION_OFF = ("Iarna în județul Brașov: ce instalații de schi funcționează în Poiana Brașov, ce drumuri "
+                       "sunt închise sau îngreunate și când pleacă autobuzul 20 spre Poiana, din surse oficiale, cu ora actualizării.")
 HUB_TITLE = {True: "Iarna în Brașov: pârtii, avertizări meteo, drumuri",
              False: "Iarna în Brașov: pârtii Poiana Brașov și drumuri închise"}
 
@@ -81,7 +91,8 @@ def warnings_on():
 def pages():
     """Paginile active: fără nicio sursă de avertizări nu există pagina lor; fără ANM pagina de pârtii
     nu promite stratul de zăpadă (el vine doar de la stațiile ANM)."""
-    out = {k: dict(p) for k, p in PAGES.items() if k != "avertizari" or warnings_on()}
+    out = {k: dict(p) for k, p in PAGES.items()
+           if (k != "avertizari" or warnings_on()) and (k != "autobuz" or autobuz.enabled())}
     if not anm_enabled():
         out["partii"].update(PARTII_OFF)
     return out
@@ -255,6 +266,55 @@ def ski_block(status, now):
     }
 
 
+def load_bus():
+    return _read(data_dir() / "autobuz.json", {})
+
+
+def _day_type(day):
+    return "weekend" if day.weekday() >= 5 else "lucru"
+
+
+def bus_block(state, now):
+    """Orarul liniei 20 din cele două capete și următoarele plecări (ora României).
+    Orarul vechi de peste STALE nu îl mai dăm ca valabil: trimitem la ratbv.ro."""
+    src = source_state({"sources": {"autobuz": state.get("source") or {}}}, "autobuz", now)
+    src.setdefault("name", autobuz.SOURCE)
+    src.setdefault("url", autobuz.LINE_URL)
+    local_now = now.astimezone(TZ).replace(tzinfo=None)
+    today = _day_type(local_now.date())
+    tomorrow = _day_type(local_now.date() + timedelta(days=1))
+    hm = local_now.strftime("%H:%M")
+    dirs = []
+    if src["fresh"]:
+        for key in ("spre_poiana", "spre_oras"):
+            d = (state.get("directions") or {}).get(key)
+            if not d:
+                continue
+            times = (d.get("days") or {}).get(today) or []
+            upcoming = []
+            for t in times:
+                if t > hm:
+                    h, m = map(int, t.split(":"))
+                    mins = h * 60 + m - (local_now.hour * 60 + local_now.minute)
+                    upcoming.append({"time": t, "in_min": mins})
+                if len(upcoming) == BUS_NEXT:
+                    break
+            first_tomorrow = ((d.get("days") or {}).get(tomorrow) or [None])[0]
+            by_hour = {}
+            for kind in ("lucru", "weekend"):
+                for t in (d.get("days") or {}).get(kind) or []:
+                    by_hour.setdefault(t[:2], {"lucru": [], "weekend": []})[kind].append(t[3:])
+            dirs.append(dict(d, key=key, next=upcoming, first_tomorrow=first_tomorrow,
+                             hours=sorted(by_hour.items())))
+    valid = next((d.get("valid_from") for d in dirs if d.get("valid_from")), None)
+    return {"source": src, "directions": dirs, "today": today, "stops": state.get("stops") or [],
+            "today_label": "zi lucrătoare" if today == "lucru" else "weekend",
+            "valid_from": fmt_day(valid) + " " + valid[:4] if valid else None,
+            "pdf_url": next((d.get("pdf_url") for d in dirs if d.get("pdf_url")), None),
+            "note": next((d.get("note") for d in dirs if d.get("note")), None),
+            "line_url": autobuz.LINE_URL}
+
+
 def view(now=None):
     now = now or now_local()
     status, archive = load_status(), load_archive()
@@ -266,14 +326,19 @@ def view(now=None):
         warnings = meteoalarm_block(load_meteoalarm(), now)
     else:
         warnings = warnings_block(status, archive, now) if anm_on else None
+    bus_state = load_bus() if autobuz.enabled() else {}
+    # fără nicio citire a orarului (sursa încă nerulată) blocul lipsește, ca atunci când e oprit
+    bus = bus_block(bus_state, now) if bus_state.get("directions") else None
     return {
         "anm_on": anm_on,
         "warnings": warnings,
         "roads": roads_block(status, archive, now),
         "ski": ski,
+        "bus": bus,
         "updated": fmt_dt(status.get("updated")),
         "updated_iso": status.get("updated"),
-        "has_data": bool(status) or bool(warnings and warnings["source"].get("fetched_at")),
+        "has_data": bool(status) or bool(warnings and warnings["source"].get("fetched_at"))
+                    or bool(bus and bus["source"].get("fetched_at")),
         "today": f"{now.day} {MONTHS[now.month - 1]} {now.year}",
     }
 
@@ -340,7 +405,8 @@ def jsonld(v, kind=None):
 
 
 HUB_DESCRIPTION = ("Iarna în județul Brașov, într-o singură pagină: instalațiile deschise în Poiana Brașov, "
-                   "avertizările ANM (cod galben, portocaliu, roșu) și drumurile închise sau îngreunate, "
+                   "avertizările ANM (cod galben, portocaliu, roșu), drumurile închise sau îngreunate "
+                   "și programul autobuzului 20 spre Poiana, "
                    "din surse oficiale, cu ora actualizării.")
 
 
@@ -359,8 +425,26 @@ def sitemap_entries():
 
 # ---------- rute ----------
 
+def home_box(now=None):
+    """Caseta de pe prima pagină, doar în sezon: autobuzul 20, instalațiile și avertizarea cea mai mare.
+    Nu aruncă niciodată: prima pagină nu trebuie să cadă din cauza ei."""
+    try:
+        now = now or now_local()
+        if not in_season(now.date()):
+            return None
+        v = view(now)
+        return {"bus": v["bus"], "ski": v["ski"], "warnings": v["warnings"],
+                "roads_active": len(v["roads"]["active"]) if v["roads"]["source"]["fresh"] else None,
+                "hub_path": HUB_PATH, "bus_path": f"{HUB_PATH}/{PAGES['autobuz']['slug']}"}
+    except Exception:
+        current_app.logger.exception("caseta Iarna în Brașov de pe prima pagină")
+        return None
+
+
 def _render(kind=None):
     v = view()
+    if kind == "autobuz" and v["bus"] is None:   # orarul încă necitit: pagina trimite la RAT
+        v["bus"] = bus_block({}, now_local())
     meta = pages().get(kind) or {"title": HUB_TITLE[bool(v["warnings"])], "h1": "Iarna în Brașov",
                                  "description": hub_description()}
     return render_template(

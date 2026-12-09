@@ -91,6 +91,9 @@
     </div>
     {% endif %}
 
+    {# Pe mobil bara laterală ajunge sub toate știrile: caseta de iarnă apare aici, doar pe ecrane mici #}
+    {% if winter %}{% with iw_where = 'mobile' %}{% include "_iarna_home.html" %}{% endwith %}{% endif %}
+
     <!-- Latest Articles Grid with In-Feed Ads -->
     {% if latest %}
     <section class="section">
@@ -245,6 +248,7 @@
 
   <!-- Sidebar -->
   <aside class="sidebar">
+    {% if winter %}{% with iw_where = 'desktop' %}{% include "_iarna_home.html" %}{% endwith %}{% endif %}
     {% if primaria %}
     <div class="sidebar-box pb-side">
       <h3 class="sidebar-title">🏛️ Consiliul Local Brașov</h3>

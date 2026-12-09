@@ -1,0 +1,51 @@
+{# Caseta „Iarna în Brașov” de pe prima pagină (doar în sezon): autobuzul 20, instalațiile, avertizarea ANM. #}
+<style>
+  .iw-box { padding: 0; overflow: hidden; }
+  .iw-head { display: block; padding: 14px 16px 12px; color: #fff; text-decoration: none; background: linear-gradient(160deg, #16263a 0%, #1f3b4d 50%, #2d5a3d 100%); }
+  .iw-head b { display: block; font-family: var(--font-serif); font-size: 1.15rem; }
+  .iw-head span { font-size: .8rem; color: #c9e2f0; }
+  .iw-body { padding: 12px 16px 14px; }
+  .iw-alert { display: block; margin: 0 0 10px; padding: 6px 10px; border-radius: var(--radius); font-size: .85rem; font-weight: 700; text-decoration: none; }
+  .iw-alert.c-galben { background: #ffe066; color: #4a3b00; } .iw-alert.c-portocaliu { background: #ff9933; color: #3d1d00; } .iw-alert.c-roșu { background: #d62828; color: #fff; }
+  .iw-dir { margin: 0 0 10px; }
+  .iw-dir h4 { margin: 0 0 5px; font-size: .85rem; font-weight: 600; color: var(--text-secondary); }
+  .iw-dir .ia-next { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+  .iw-dir .ia-next li { display: flex; flex-direction: column; align-items: center; padding: 4px 8px; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--background); min-width: 54px; }
+  .iw-dir .ia-next li b { font-size: .98rem; font-variant-numeric: tabular-nums; }
+  .iw-dir .ia-next li span { font-size: .68rem; color: var(--text-secondary); }
+  .iw-dir .ia-next li.first { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .iw-dir .ia-next li.first span { color: #dfeee4; }
+  .iw-dir .ia-bus-done { font-size: .82rem; color: var(--text-secondary); margin: 2px 0 0; }
+  .iw-row { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0 0; margin-top: 4px; border-top: 1px solid var(--border); font-size: .88rem; }
+  .iw-row b { color: #1b7a32; }
+  .iw-links { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; font-size: .85rem; font-weight: 600; }
+  .iw-links a { color: var(--primary); text-decoration: none; }
+  .iw-mobile { display: none; }
+  @media (max-width: 768px) { .iw-mobile { display: block; margin: var(--space-lg) 0; } .iw-desktop { display: none; } }
+</style>
+<div class="sidebar-box iw-box iw-{{ iw_where or 'desktop' }}">
+  <a class="iw-head" href="{{ winter.hub_path }}"><b>❄️ Iarna în Brașov</b><span>autobuzul spre Poiana, pârtii, drumuri</span></a>
+  <div class="iw-body">
+    {% set w = winter.warnings %}
+    {% if w and w.source.fresh and w.top %}<a class="iw-alert c-{{ w.top }}" href="{{ winter.hub_path }}/avertizari-meteo">⚠️ Cod {{ w.top }} ANM pentru județul Brașov →</a>{% endif %}
+    {% set b = winter.bus %}
+    {% if b and b.source.fresh and b.directions %}
+      {% for d in b.directions %}
+      <div class="iw-dir" data-bus data-limit="3" data-lucru='{{ (d.days.lucru or [])|tojson }}' data-weekend='{{ (d.days.weekend or [])|tojson }}'>
+        <h4>🚌 Autobuzul 20 · din {{ d.from }}</h4>
+        <ol class="ia-next" data-bus-next aria-label="Următoarele plecări din {{ d.from }}">{% for n in d.next[:3] %}<li{% if loop.first %} class="first"{% endif %}><b>{{ n.time }}</b><span>{% if n.in_min < 60 %}în {{ n.in_min }} min{% else %}în {{ n.in_min // 60 }} h{% if n.in_min % 60 %} {{ n.in_min % 60 }} min{% endif %}{% endif %}</span></li>{% endfor %}</ol>
+        <p class="ia-bus-done" data-bus-done{% if d.next %} hidden{% endif %}>Ultima cursă a plecat.{% if d.first_tomorrow %} Mâine de la {{ d.first_tomorrow }}.{% endif %}</p>
+      </div>
+      {% endfor %}
+    {% endif %}
+    {% set k = winter.ski %}
+    {% if k.season and k.source.fresh and k.lifts %}
+    <div class="iw-row"><span>⛷️ Instalații deschise în Poiana</span><span><b>{{ k.open|length }}</b> din {{ k.lifts|length }}</span></div>
+    {% endif %}
+    {% if winter.roads_active %}
+    <div class="iw-row"><span>🚗 Drumuri cu probleme în județ</span><span><b style="color:#b26a00">{{ winter.roads_active }}</b></span></div>
+    {% endif %}
+    <div class="iw-links">{% if b and b.directions %}<a href="{{ winter.bus_path }}">Programul complet</a>{% endif %}<a href="{{ winter.hub_path }}">Iarna în Brașov →</a></div>
+  </div>
+</div>
+{% if b and b.source.fresh and b.directions %}<script src="{{ url_for('static', filename='js/autobuz.js') }}" defer></script>{% endif %}

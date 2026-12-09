@@ -5,36 +5,110 @@
 {% block json_ld %}{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>{% endfor %}{% endblock %}
 {% block extra_css %}
 <style>
-  .ia-intro { color: var(--text-secondary); max-width: 68ch; margin-bottom: var(--space-md); }
-  .ia-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--space-lg); }
-  .ia-nav a { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; color: inherit; text-decoration: none; font-size: .9rem; }
-  .ia-nav a:hover, .ia-nav a.on { border-color: var(--primary); color: var(--primary); }
-  .ia-block { margin-bottom: var(--space-xl, 40px); }
-  .ia-block h2 { font-size: 1.3rem; margin-bottom: 4px; }
+  /* Antetul de iarnă: noapte de munte, fulgi discreți, sumarul zilei în carduri */
+  .ia-hero { position: relative; overflow: hidden; border-radius: var(--radius-lg); padding: 28px 28px 24px; margin-bottom: var(--space-lg);
+    color: #f5f1e8; background: linear-gradient(160deg, #16263a 0%, #1f3b4d 45%, #2d5a3d 100%); }
+  .ia-hero::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .35;
+    background-image: radial-gradient(2px 2px at 20px 30px, #fff 50%, transparent 51%), radial-gradient(1.5px 1.5px at 90px 80px, #fff 50%, transparent 51%),
+      radial-gradient(2.5px 2.5px at 160px 20px, #fff 50%, transparent 51%), radial-gradient(1.5px 1.5px at 230px 110px, #fff 50%, transparent 51%);
+    background-size: 260px 140px; }
+  .ia-hero svg.ia-mount { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 70px; pointer-events: none; }
+  .ia-hero > * { position: relative; }
+  .ia-kicker { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: #c9e2f0; margin: 0 0 6px; }
+  .ia-hero h1 { font-family: var(--font-serif); font-size: clamp(1.6rem, 3.6vw, 2.3rem); line-height: 1.15; margin: 0 0 10px; color: #fff; }
+  .ia-hero .ia-intro { color: #dfe8e4; max-width: 70ch; margin: 0 0 18px; }
+  .ia-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 8px; }
+  .ia-tile { display: block; padding: 12px 14px; border-radius: var(--radius-lg); background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18);
+    color: #fff; text-decoration: none; backdrop-filter: blur(2px); transition: background var(--transition), transform var(--transition); }
+  .ia-tile:hover { background: rgba(255,255,255,.18); transform: translateY(-1px); }
+  .ia-tile small { display: block; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: #c9e2f0; }
+  .ia-tile strong { display: block; font-size: 1.15rem; margin: 3px 0 2px; }
+  .ia-tile span { font-size: .82rem; color: #dfe8e4; }
+  .ia-tile.t-galben { box-shadow: inset 4px 0 0 #ffe066; } .ia-tile.t-portocaliu { box-shadow: inset 4px 0 0 #ff9933; } .ia-tile.t-roșu { box-shadow: inset 4px 0 0 #d62828; }
+  .ia-tile.t-ok { box-shadow: inset 4px 0 0 #6fcf8a; } .ia-tile.t-warn { box-shadow: inset 4px 0 0 #ff9933; }
+
+  .ia-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 var(--space-lg); }
+  .ia-nav a { padding: 7px 14px; border: 1px solid var(--border); border-radius: 999px; color: inherit; text-decoration: none; font-size: .9rem; background: var(--surface); }
+  .ia-nav a:hover, .ia-nav a.on { border-color: var(--primary); background: var(--primary); color: #fff; }
+
+  .ia-block { margin-bottom: var(--space-lg); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px 22px; }
+  .ia-block h2 { font-size: 1.3rem; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
+  .ia-block h2 .ico { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 1.1rem; background: var(--background); }
   .ia-block h3 { font-size: 1.05rem; margin: 18px 0 6px; }
-  .ia-upd { font-size: .85rem; color: var(--text-secondary); margin: 0 0 10px; }
-  .ia-upd a, .ia-note a, .ia-list a, .ia-more a { color: var(--primary); }
+  .ia-upd { font-size: .85rem; color: var(--text-secondary); margin: 0 0 12px; }
+  .ia-upd a, .ia-note a, .ia-list a, .ia-more a, .ia-bus-foot a { color: var(--primary); }
   .ia-note { font-size: .92rem; color: var(--text-secondary); max-width: 70ch; }
-  .ia-empty { padding: 10px 14px; border-left: 3px solid var(--border); background: var(--surface); max-width: 70ch; }
+  .ia-empty { padding: 10px 14px; border-left: 3px solid #6fcf8a; background: var(--background); border-radius: 0 var(--radius) var(--radius) 0; max-width: 70ch; margin: 0; }
   .ia-stale { padding: 10px 14px; border-left: 3px solid #b26a00; background: #fff6e5; color: #5c3b00; max-width: 70ch; }
   .ia-list { list-style: none; padding: 0; margin: 0; }
   .ia-list li { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .ia-list li:last-child { border-bottom: 0; }
   .ia-meta { display: block; font-size: .85rem; color: var(--text-secondary); margin-top: 2px; }
   .ia-code { display: inline-block; font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 4px; margin-right: 6px; vertical-align: 1px; }
   .c-galben { background: #ffe066; color: #4a3b00; } .c-portocaliu { background: #ff9933; color: #3d1d00; } .c-roșu { background: #d62828; color: #fff; }
-  .c-info { background: #e7f1fb; color: #1d4f8a; } .c-activ { background: #d62828; color: #fff; } .c-gri { background: var(--surface); color: var(--text-secondary); border: 1px solid var(--border); }
-  .ia-table { width: 100%; border-collapse: collapse; font-size: .95rem; }
-  .ia-table th, .ia-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
-  .ia-table th { font-size: .8rem; color: var(--text-secondary); font-weight: 600; }
-  .st-deschis { color: #1b7a32; font-weight: 700; } .st-inchis { color: var(--text-secondary); }
+  .c-info { background: #e7f1fb; color: #1d4f8a; } .c-activ { background: #d62828; color: #fff; } .c-gri { background: var(--background); color: var(--text-secondary); border: 1px solid var(--border); }
+  .ia-more { margin: 12px 0 0; font-size: .95rem; font-weight: 600; }
+  .ia-more a { text-decoration: none; }
+
+  /* Instalații: carduri cu stare colorată */
+  .ia-lift-sum { font-size: 1.05rem; margin: 0 0 12px; }
+  .ia-lift-sum b { font-size: 1.25rem; color: #1b7a32; }
+  .ia-lifts { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+  .ia-lifts li { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 10px 12px; background: var(--background); }
+  .ia-lifts li.on { border-color: #6fcf8a; background: #eef9f1; }
+  .ia-lifts .nm { font-weight: 600; display: block; }
+  .ia-lifts .st { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; font-weight: 600; color: var(--text-secondary); }
+  .ia-lifts .st::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #a6aca6; }
+  .ia-lifts li.on .st { color: #1b7a32; } .ia-lifts li.on .st::before { background: #22a04b; box-shadow: 0 0 0 3px rgba(34,160,75,.18); }
+  .ia-lifts .dt { display: block; font-size: .8rem; color: var(--text-secondary); margin-top: 2px; }
   .ia-snow { display: flex; flex-wrap: wrap; gap: 10px; list-style: none; padding: 0; margin: 0; }
   .ia-snow li { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; min-width: 150px; }
   .ia-snow b { display: block; font-size: 1.3rem; }
-  .ia-more { margin-top: 8px; font-size: .95rem; }
-  @media (max-width: 640px) { .ia-table .opt { display: none; } }
-.ia-orig{margin:.4rem 0 .2rem;padding:.5rem .8rem;border-left:3px solid #c9c4b5;background:#faf8f3;font-size:.95rem}
-.ia-orig p{margin:0 0 .3rem}.ia-orig footer{font-size:.8rem;color:#666}
-.ia-disclaimer{font-size:.8rem;color:#666;margin:.4rem 0 0}
+
+  /* Autobuzul 20 */
+  .ia-route { display: flex; align-items: flex-start; list-style: none; padding: 0; margin: 4px 0 18px; overflow-x: auto; }
+  .ia-route li { flex: 1 0 74px; position: relative; text-align: center; font-size: .72rem; color: var(--text-secondary); padding-top: 18px; line-height: 1.2; }
+  .ia-route li::before { content: ""; position: absolute; top: 5px; left: 50%; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--surface); border: 2px solid var(--primary); z-index: 1; }
+  .ia-route li::after { content: ""; position: absolute; top: 10px; left: 0; right: 0; height: 2px; background: var(--primary); }
+  .ia-route li:first-child::after { left: 50%; } .ia-route li:last-child::after { right: 50%; }
+  .ia-route li:first-child, .ia-route li:last-child { font-weight: 700; color: var(--text-primary); }
+  .ia-route li:first-child::before, .ia-route li:last-child::before { background: var(--primary); width: 14px; height: 14px; margin-left: -7px; top: 3px; }
+  .ia-bus { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .ia-bus-dir { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 14px 16px; background: var(--background); }
+  .ia-bus-dir h3 { margin: 0; font-size: 1.05rem; }
+  .ia-bus-dir .from { font-size: .82rem; color: var(--text-secondary); margin: 2px 0 10px; }
+  .ia-next { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .ia-next li { display: flex; flex-direction: column; align-items: center; padding: 6px 10px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--border); min-width: 64px; }
+  .ia-next li b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+  .ia-next li span { font-size: .72rem; color: var(--text-secondary); }
+  .ia-next li.first { background: var(--primary); border-color: var(--primary); color: #fff; padding: 8px 14px; }
+  .ia-next li.first b { font-size: 1.4rem; } .ia-next li.first span { color: #dfeee4; }
+  .ia-bus-done { font-size: .9rem; color: var(--text-secondary); margin: 6px 0 0; }
+  .ia-tt { margin-top: 14px; }
+  .ia-tt summary { cursor: pointer; font-weight: 600; color: var(--primary); }
+  .ia-tt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
+  .ia-tt table { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
+  .ia-tt caption { text-align: left; font-weight: 700; padding: 4px 0 6px; }
+  .ia-tt th, .ia-tt td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .ia-tt th { font-size: .75rem; color: var(--text-secondary); font-weight: 600; }
+  .ia-tt td.h { font-weight: 700; width: 2.6em; }
+  .ia-tt tr.now td { background: #eef9f1; }
+  .ia-bus-foot { font-size: .85rem; color: var(--text-secondary); margin: 12px 0 0; }
+  .ia-orig{margin:.4rem 0 .2rem;padding:.5rem .8rem;border-left:3px solid #c9c4b5;background:#faf8f3;font-size:.95rem}
+  .ia-orig p{margin:0 0 .3rem}.ia-orig footer{font-size:.8rem;color:#666}
+  .ia-disclaimer{font-size:.8rem;color:#666;margin:.4rem 0 0}
+  .ia-foot { font-size: .85rem; color: var(--text-secondary); max-width: 70ch; }
+  @media (max-width: 700px) {
+    .ia-hero { padding: 20px 16px 18px; } .ia-block { padding: 16px 14px; }
+    .ia-bus, .ia-tt-grid { grid-template-columns: 1fr; }
+    .ia-tiles { grid-template-columns: 1fr 1fr; }
+  }
+  @media (prefers-color-scheme: dark) {
+    .ia-lifts li.on { background: #1d3325; border-color: #2f6b43; } .ia-tt tr.now td { background: #1d3325; }
+    .ia-stale { background: #3a2a10; color: #f3d9a8; } .ia-orig { background: #24292a; border-color: #4a4f4c; }
+    .ia-orig footer, .ia-disclaimer { color: var(--text-secondary); }
+  }
+  @media (prefers-reduced-motion: reduce) { .ia-tile { transition: none; } .ia-tile:hover { transform: none; } }
 </style>
 {% endblock %}
 
@@ -66,7 +140,7 @@
 {% macro block_warnings(full) -%}
 {% set b = v.warnings %}
 <section class="ia-block" id="avertizari" aria-labelledby="h-avertizari">
-  <h2 id="h-avertizari">{% if full %}Avertizări valabile acum{% else %}Avertizări meteo ANM pentru județul Brașov{% endif %}</h2>
+  <h2 id="h-avertizari"><span class="ico" aria-hidden="true">⚠️</span>{% if full %}Avertizări valabile acum{% else %}Avertizări meteo ANM pentru județul Brașov{% endif %}</h2>
   {% set ma = b.via == 'meteoalarm' %}
   {{ updated_line(b.source, 'ANM') }}
   {% if not b.source.fresh %}
@@ -104,7 +178,7 @@
 {% macro block_roads(full) -%}
 {% set b = v.roads %}
 <section class="ia-block" id="drumuri" aria-labelledby="h-drumuri">
-  <h2 id="h-drumuri">{% if full %}Ce semnalează acum Poliția Română{% else %}Drumuri închise sau îngreunate în județ{% endif %}</h2>
+  <h2 id="h-drumuri"><span class="ico" aria-hidden="true">🚗</span>{% if full %}Ce semnalează acum Poliția Română{% else %}Drumuri închise sau îngreunate în județ{% endif %}</h2>
   {{ updated_line(b.source, 'Poliția Română, INFOTRAFIC') }}
   {% if not b.source.fresh %}
     {{ stale_box(b.source, 'drumurile din județ', 'https://politiaromana.ro/ro/info-trafic', 'politiaromana.ro/ro/info-trafic') }}
@@ -134,7 +208,7 @@
 {% macro block_ski(full) -%}
 {% set b = v.ski %}
 <section class="ia-block" id="partii" aria-labelledby="h-partii">
-  <h2 id="h-partii">{% if full %}Instalațiile din Poiana Brașov{% else %}Pârtii: ce funcționează în Poiana Brașov{% endif %}</h2>
+  <h2 id="h-partii"><span class="ico" aria-hidden="true">⛷️</span>{% if full %}Instalațiile din Poiana Brașov{% else %}Pârtii: ce funcționează în Poiana Brașov{% endif %}</h2>
   {% if not b.season %}
     <p class="ia-empty">Sezonul de schi nu e în desfășurare: pe această pagină urmărim instalațiile între 15 noiembrie și 15 aprilie. Programul de vară al telecabinelor e pe <a href="https://www.discoverpoiana.ro/ro/instalatii-poiana-brasov" rel="noopener nofollow" target="_blank">site-ul operatorului</a>.</p>
   {% else %}
@@ -142,13 +216,11 @@
     {% if not b.source.fresh %}
       {{ stale_box(b.source, 'instalațiile din Poiana Brașov', 'https://www.discoverpoiana.ro/ro/instalatii-poiana-brasov', 'discoverpoiana.ro') }}
     {% elif b.lifts %}
-      <p><strong>{{ b.open|length }} din {{ b.lifts|length }} instalații</strong> apar deschise pe site-ul operatorului{% if b.open %}: {{ b.open|map(attribute='name')|join(', ') }}{% endif %}.</p>
-      <table class="ia-table">
-        <thead><tr><th>Instalația</th><th>Stare</th><th>Orar</th><th class="opt">Sus la</th><th class="opt">Lungime</th></tr></thead>
-        <tbody>{% for l in b.lifts %}
-          <tr><td>{{ l.name }}</td><td class="{{ 'st-deschis' if l.status == 'deschis' else 'st-inchis' }}">{{ l.status or 'nespecificat' }}</td><td>{{ l.hours or '–' }}</td><td class="opt">{{ (l.top_altitude_m ~ ' m') if l.top_altitude_m else '–' }}</td><td class="opt">{{ (l.length_m ~ ' m') if l.length_m else '–' }}</td></tr>{% endfor %}
-        </tbody>
-      </table>
+      <p class="ia-lift-sum"><b>{{ b.open|length }} din {{ b.lifts|length }} instalații</b> apar deschise pe site-ul operatorului.</p>
+      <ul class="ia-lifts">{% for l in b.open + (b.lifts|rejectattr('status', 'equalto', 'deschis')|list) %}
+        <li{% if l.status == 'deschis' %} class="on"{% endif %}><span class="nm">{{ l.name }}</span><span class="st">{{ l.status or 'stare nespecificată' }}</span>
+          <span class="dt">{% set d = [] %}{% if l.hours %}{% set _ = d.append(l.hours) %}{% endif %}{% if l.top_altitude_m %}{% set _ = d.append('sus la ' ~ l.top_altitude_m ~ ' m') %}{% endif %}{% if full and l.length_m %}{% set _ = d.append(l.length_m ~ ' m lungime') %}{% endif %}{{ d|join(' · ') or '–' }}</span></li>{% endfor %}
+      </ul>
       <p class="ia-note">Operatorul publică starea instalațiilor, nu și a pârtiilor, și nu spune la ce oră a actualizat-o; ora de mai sus e cea la care am citit noi pagina.</p>
     {% endif %}
     {% if v.anm_on %}
@@ -169,22 +241,85 @@
 </section>
 {%- endmacro %}
 
+{% macro bus_dir(d, b, limit=4) -%}
+<div class="ia-bus-dir" data-bus data-limit="{{ limit }}" data-lucru='{{ (d.days.lucru or [])|tojson }}' data-weekend='{{ (d.days.weekend or [])|tojson }}'>
+  <h3>Spre {{ d.to }}</h3>
+  <p class="from">pleacă din stația {{ d.from }}</p>
+  <ol class="ia-next" data-bus-next aria-label="Următoarele plecări spre {{ d.to }}">{% for n in d.next %}<li{% if loop.first %} class="first"{% endif %}><b>{{ n.time }}</b><span>{% if n.in_min < 60 %}în {{ n.in_min }} min{% else %}în {{ n.in_min // 60 }} h{% if n.in_min % 60 %} {{ n.in_min % 60 }} min{% endif %}{% endif %}</span></li>{% endfor %}</ol>
+  <p class="ia-bus-done" data-bus-done{% if d.next %} hidden{% endif %}>Ultima cursă de azi a plecat.{% if d.first_tomorrow %} Prima de mâine: <b>{{ d.first_tomorrow }}</b>.{% endif %}</p>
+</div>
+{%- endmacro %}
+
+{% macro block_bus(full) -%}
+{% set b = v.bus %}
+<section class="ia-block" id="autobuz" aria-labelledby="h-autobuz">
+  <h2 id="h-autobuz"><span class="ico" aria-hidden="true">🚌</span>{% if full %}Următoarele plecări{% else %}Autobuzul 20 spre Poiana Brașov{% endif %}</h2>
+  <p class="ia-upd">{% if b.valid_from %}Program RAT valabil din {{ b.valid_from }} · {% endif %}azi se circulă după programul de {{ b.today_label }} · Sursa: <a href="{{ b.line_url }}" rel="noopener nofollow" target="_blank">RAT Brașov</a>{% if b.source.updated %}, citit la {{ b.source.updated }}{% endif %}</p>
+  {% if not b.source.fresh or not b.directions %}
+    {{ stale_box(b.source, 'programul autobuzului 20', b.line_url, 'ratbv.ro, linia 20') }}
+  {% else %}
+    {% if b.stops %}<ol class="ia-route" aria-label="Stațiile liniei 20">{% for st in b.stops %}<li>{{ st }}</li>{% endfor %}</ol>{% endif %}
+    <div class="ia-bus">{% for d in b.directions %}{{ bus_dir(d, b) }}{% endfor %}</div>
+    <details class="ia-tt"{% if full %} open{% endif %}>
+      <summary>Programul complet, pe ore</summary>
+      <div class="ia-tt-grid">{% for d in b.directions %}
+        <table>
+          <caption>Din {{ d.from }}, spre {{ d.to }}</caption>
+          <thead><tr><th>Ora</th><th>Luni–vineri</th><th>Sâmbătă–duminică</th></tr></thead>
+          <tbody>{% for h, m in d.hours %}<tr><td class="h">{{ h }}</td><td>{{ m.lucru|join(' ') or '–' }}</td><td>{{ m.weekend|join(' ') or '–' }}</td></tr>{% endfor %}</tbody>
+        </table>{% endfor %}
+      </div>
+    </details>
+    <p class="ia-bus-foot">{% if b.note %}Nota RAT: „Numărul de curse se suplimentează în funcție de fluxul de călători.” {% endif %}Pagina RAT nu spune ce program se aplică în zilele de sărbătoare legală: atunci verifică pe <a href="{{ b.line_url }}" rel="noopener nofollow" target="_blank">ratbv.ro</a>.{% if b.pdf_url %} Orarul oficial în <a href="{{ b.pdf_url }}" rel="noopener nofollow" target="_blank">PDF</a>.{% endif %}</p>
+  {% endif %}
+  {% if not full %}<p class="ia-more"><a href="{{ hub_path }}/{{ pages.autobuz.slug }}">Programul complet al autobuzului 20 →</a></p>{% endif %}
+</section>
+{%- endmacro %}
+
 {% block content %}
 <div class="main-container" style="display:block"><section class="section">
-  <h1 class="section-title">{{ meta.h1 }}</h1>
-  {% if not kind %}
-  {% if v.warnings %}<p class="ia-intro">Ce trebuie să știi azi, {{ v.today }}, despre iarna din județul Brașov: dacă ANM a dat cod de ninsoare, viscol sau ger, ce drumuri sunt închise ori îngreunate și ce instalații funcționează în Poiana Brașov. Citim sursele oficiale de mai multe ori pe zi; la fiecare bloc scrie când l-am actualizat, iar datele vechi nu le mai afișăm.</p>{% else %}<p class="ia-intro">Ce trebuie să știi azi, {{ v.today }}, despre iarna din județul Brașov: ce drumuri sunt închise ori îngreunate și ce instalații funcționează în Poiana Brașov. Citim sursele oficiale de mai multe ori pe zi; la fiecare bloc scrie când l-am actualizat, iar datele vechi nu le mai afișăm.</p>{% endif %}
-  {% elif kind == 'partii' %}
-  <p class="ia-intro">Starea telecabinelor, telescaunelor și teleschiurilor din Poiana Brașov, așa cum o publică operatorul lor{% if v.anm_on %}, plus stratul de zăpadă măsurat de stațiile ANM din județ{% endif %}. Verifică și la casele de bilete înainte să urci: starea se poate schimba în timpul zilei.</p>
-  {% elif kind == 'avertizari' %}
-  <p class="ia-intro">Avertizările Administrației Naționale de Meteorologie care cuprind județul Brașov sau o zonă din el: codul, unde se aplică, ce fenomene anunță și cât țin. Pentru textul complet și hartă, deschide mesajul ANM.</p>
-  {% else %}
-  <p class="ia-intro">Drumurile din județul Brașov pe care Poliția Română anunță circulație oprită, îngreunată sau deviată (DN 1, DN 1A, DN 73, DN 73A, DN 7C Transfăgărășan, DN 13, DN 11 și celelalte), cu ora anunțului și link la comunicatul INFOTRAFIC.</p>
-  {% endif %}
+  <header class="ia-hero">
+    <p class="ia-kicker">❄️ Iarna în Brașov · {{ v.today }}</p>
+    <h1>{{ meta.h1 }}</h1>
+    {% if not kind %}
+    <p class="ia-intro">Ce trebuie să știi azi despre iarna din județul Brașov: {% if v.warnings %}dacă ANM a dat cod de ninsoare, viscol sau ger, {% endif %}ce drumuri sunt închise ori îngreunate, ce instalații funcționează în Poiana Brașov{% if v.bus %} și când pleacă autobuzul 20 spre Poiana{% endif %}. Citim sursele oficiale de mai multe ori pe zi; la fiecare bloc scrie când l-am actualizat, iar datele vechi nu le mai afișăm.</p>
+    {% elif kind == 'partii' %}
+    <p class="ia-intro">Starea telecabinelor, telescaunelor și teleschiurilor din Poiana Brașov, așa cum o publică operatorul lor{% if v.anm_on %}, plus stratul de zăpadă măsurat de stațiile ANM din județ{% endif %}. Verifică și la casele de bilete înainte să urci: starea se poate schimba în timpul zilei.</p>
+    {% elif kind == 'avertizari' %}
+    <p class="ia-intro">Avertizările Administrației Naționale de Meteorologie care cuprind județul Brașov sau o zonă din el: codul, unde se aplică, ce fenomene anunță și cât țin. Pentru textul complet și hartă, deschide mesajul ANM.</p>
+    {% elif kind == 'autobuz' %}
+    <p class="ia-intro">Autobuzul 20 al RAT Brașov leagă Livada Poștei, din centrul Brașovului, de stațiunea Poiana Brașov, pe Drumul Poienii. Mai jos găsești următoarele plecări din ambele capete, după ora României, și programul complet pentru zilele lucrătoare și pentru weekend, așa cum îl afișează RAT.</p>
+    {% else %}
+    <p class="ia-intro">Drumurile din județul Brașov pe care Poliția Română anunță circulație oprită, îngreunată sau deviată (DN 1, DN 1A, DN 73, DN 73A, DN 7C Transfăgărășan, DN 13, DN 11 și celelalte), cu ora anunțului și link la comunicatul INFOTRAFIC.</p>
+    {% endif %}
+    {% if not kind and v.has_data %}
+    <div class="ia-tiles">
+      {% if v.warnings %}{% set w = v.warnings %}
+      <a class="ia-tile {{ ('t-' ~ w.top) if w.top else ('t-ok' if w.source.fresh else 't-warn') }}" href="#avertizari"><small>Avertizări ANM</small>
+        <strong>{% if not w.source.fresh %}Verifică la ANM{% elif w.top %}Cod {{ w.top }}{% else %}Niciuna acum{% endif %}</strong>
+        <span>{% if w.source.fresh and w['items'] %}{{ w['items']|length }} {{ 'avertizare' if w['items']|length == 1 else 'avertizări' }} pentru județ{% elif w.source.fresh %}pentru județul Brașov{% else %}nu avem date proaspete{% endif %}</span></a>
+      {% endif %}
+      {% set r = v.roads %}
+      <a class="ia-tile {{ 't-warn' if r.active else 't-ok' }}" href="#drumuri"><small>Drumuri</small>
+        <strong>{% if not r.source.fresh %}Verifică INFOTRAFIC{% elif r.active %}{{ r.active|length }} {{ 'problemă' if r.active|length == 1 else 'probleme' }}{% else %}Fără restricții{% endif %}</strong>
+        <span>{% if r.source.fresh %}{{ 'anunțate de Poliție acum' if r.active else 'anunțate acum în județ' }}{% else %}nu avem date proaspete{% endif %}</span></a>
+      {% set k = v.ski %}
+      <a class="ia-tile {{ 't-ok' if k.open else '' }}" href="#partii"><small>Poiana Brașov</small>
+        <strong>{% if not k.season %}În afara sezonului{% elif k.lifts %}{{ k.open|length }} din {{ k.lifts|length }}{% else %}Verifică la operator{% endif %}</strong>
+        <span>{% if k.season and k.lifts %}instalații deschise{% else %}instalații pe cablu{% endif %}</span></a>
+      {% if v.bus and v.bus.directions %}{% set d = v.bus.directions[0] %}
+      <a class="ia-tile" href="#autobuz"><small>Autobuzul 20 spre Poiana</small>
+        <strong>{% if d.next %}{{ d.next[0].time }}{% else %}Mâine {{ d.first_tomorrow or '' }}{% endif %}</strong>
+        <span>{% if d.next %}următoarea plecare din {{ d.from }}{% else %}prima plecare din {{ d.from }}{% endif %}</span></a>
+      {% endif %}
+    </div>
+    {% endif %}
+    <svg class="ia-mount" viewBox="0 0 1200 70" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="M0 70 L0 52 L120 30 L210 46 L330 12 L420 38 L520 22 L640 48 L760 8 L870 40 L960 26 L1080 44 L1200 20 L1200 70 Z" fill="rgba(255,255,255,.07)"/><path d="M0 70 L0 60 L160 44 L300 58 L450 36 L600 56 L760 34 L920 58 L1060 42 L1200 54 L1200 70 Z" fill="rgba(255,255,255,.1)"/></svg>
+  </header>
 
   <nav class="ia-nav" aria-label="Iarna în Brașov">
     <a href="{{ hub_path }}"{% if not kind %} class="on" aria-current="page"{% endif %}>Toate</a>
-    {% for k, p in pages.items() %}<a href="{{ hub_path }}/{{ p.slug }}"{% if kind == k %} class="on" aria-current="page"{% endif %}>{{ {'partii': 'Pârtii Poiana Brașov', 'avertizari': 'Avertizări ANM', 'drumuri': 'Drumuri'}[k] }}</a>{% endfor %}
+    {% for k, p in pages.items() %}<a href="{{ hub_path }}/{{ p.slug }}"{% if kind == k %} class="on" aria-current="page"{% endif %}>{{ {'partii': 'Pârtii Poiana Brașov', 'avertizari': 'Avertizări ANM', 'drumuri': 'Drumuri', 'autobuz': 'Autobuz 20 Poiana'}[k] }}</a>{% endfor %}
   </nav>
 
   {% if not v.has_data %}
@@ -192,15 +327,20 @@
   {% elif not kind %}
     {% if v.warnings %}{{ block_warnings(False) }}{% else %}<p class="ia-note" id="avertizari">Avertizările meteo oficiale pentru județul Brașov (cod galben, portocaliu, roșu) le găsești pe site-ul ANM: <a href="https://www.meteoromania.ro/avertizari/" rel="noopener nofollow" target="_blank">meteoromania.ro/avertizari</a>.</p>{% endif %}
     {{ block_roads(False) }}
+    {% if v.bus %}{{ block_bus(False) }}{% endif %}
     {{ block_ski(False) }}
   {% elif kind == 'avertizari' %}
     {{ block_warnings(True) }}
   {% elif kind == 'drumuri' %}
     {{ block_roads(True) }}
+  {% elif kind == 'autobuz' %}
+    {{ block_bus(True) }}
   {% else %}
     {{ block_ski(True) }}
   {% endif %}
 
-  <p class="ia-note">Datele sunt preluate automat de Redacția AI KronPapir din sursele oficiale de mai sus, fiecare cu link la original. Nu completăm nimic din alte surse: ce nu publică sursa oficială nu apare aici.</p>
+  <p class="ia-foot">Datele sunt preluate automat de Redacția AI KronPapir din sursele oficiale de mai sus, fiecare cu link la original. Nu completăm nimic din alte surse: ce nu publică sursa oficială nu apare aici.</p>
 </section></div>
 {% endblock %}
+
+{% block extra_js %}{% if v.bus and v.bus.directions %}<script src="{{ url_for('static', filename='js/autobuz.js') }}" defer></script>{% endif %}{% endblock %}

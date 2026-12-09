@@ -623,6 +623,7 @@ def index():
         editorials=editorial_articles,
         most_read=most_read,
         primaria=business_web.primaria_sidebar(),
+        winter=iarna_web.home_box(),
         categories=CATEGORIES,
         adsense_enabled=ADSENSE_ENABLED,
         adsense_client_id=ADSENSE_CLIENT_ID
