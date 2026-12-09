@@ -1,0 +1,31 @@
+<style>
+  .dp-hero { background: #2d5a3d; color: #fff; border-radius: var(--radius-lg); padding: 20px 24px; margin: 0 0 20px; }
+  .dp-hero .kicker { margin: 0 0 6px; font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; color: #e8cf7a; }
+  .dp-hero h1 { margin: 0 0 14px; color: #fff; font-family: var(--font-serif); font-size: clamp(1.45rem, 3.6vw, 2.1rem); line-height: 1.2; max-width: 34ch; }
+  .dp-stats { display: flex; flex-wrap: wrap; gap: 10px; }
+  .dp-stats > div { display: flex; flex-direction: column; min-width: 150px; padding: 10px 14px; border-radius: 10px; background: rgba(255,255,255,.1); }
+  .dp-stats b { font-size: 1.7rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .dp-stats span { font-size: .85rem; color: rgba(255,255,255,.88); }
+  .dp-hero .sub { margin: 12px 0 0; font-size: .85rem; color: rgba(255,255,255,.82); }
+  .dp-hero .sub a { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
+  .dp-section { margin: 0 0 32px; }
+  .dp-section h2 { font-size: 1.25rem; margin: 0 0 4px; }
+  .dp-section p.lead { color: var(--text-secondary); font-size: .92rem; margin: 0 0 12px; max-width: 72ch; }
+  .dp-table { width: 100%; border-collapse: collapse; font-size: .92rem; font-variant-numeric: tabular-nums; }
+  .dp-table th, .dp-table td { padding: 7px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  .dp-table td.n, .dp-table th.n { text-align: right; }
+  .dp-table tr.hi td { font-weight: 700; background: color-mix(in srgb, var(--primary) 8%, transparent); }
+  .dp-wrap { overflow-x: auto; }
+  .dp-note { font-size: .85rem; color: var(--text-secondary); max-width: 72ch; }
+  .dp-badge { display: inline-block; font-size: .75rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: color-mix(in srgb, var(--text-secondary) 15%, transparent); }
+  .dp-badge.win { background: #e3f3e7; color: #155d2b; } .dp-badge.loss { background: #fbe4e4; color: #8f1d1d; }
+  .dp-list { list-style: none; padding: 0; margin: 0; }
+  .dp-list li { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .kp-chart { display: block; width: 100%; height: auto; max-width: 720px; }
+  .kp-chart .bar { fill: color-mix(in srgb, var(--primary) 45%, transparent); }
+  .kp-chart .bar.now { fill: var(--primary); }
+  .kp-chart .grid { stroke: var(--border); stroke-width: 1; }
+  .kp-chart text { fill: var(--text-secondary); font-size: 11px; font-family: inherit; }
+  .kp-chart .val, .kp-chart .lab.hi { fill: var(--text-primary, var(--text)); font-weight: 600; }
+  .kp-chart .lab { fill: var(--text-primary, var(--text)); font-size: 12px; }
+</style>

@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% set page_title = "Piața imobiliară în Brașov: vânzări și ipoteci, lunar (ANCPI)" %}
+{% block title %}Tranzacții imobiliare Brașov{% if latest %}, {{ period_label }}{% endif %}: vânzări și ipoteci ANCPI | KronPapir{% endblock %}
+{% block meta_description %}<meta name="description" content="{% if latest %}În {{ period_label }} s-au vândut {{ fmt_int(latest.national.vanzari) }} de imobile în România{% if latest.brasov.municipiu_vanzari %}, dintre care {{ fmt_int(latest.brasov.municipiu_vanzari) }} în municipiul Brașov{% endif %}. {% endif %}Tranzacțiile imobiliare și ipotecile, lună de lună, din comunicatele ANCPI.">{% endblock %}
+{% block robots %}<meta name="robots" content="index, follow">{% endblock %}
+{% block canonical %}<link rel="canonical" href="https://kronpapir.ro{{ page_path }}">{% endblock %}
+{% block og_tags %}
+<meta property="og:title" content="{{ page_title }}">
+<meta property="og:description" content="Câte case, apartamente și terenuri se vând în Brașov și în țară, după datele ANCPI.">
+<meta property="og:url" content="https://kronpapir.ro{{ page_path }}">
+{% endblock %}
+{% block json_ld %}{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>{% endfor %}{% endblock %}
+{% block extra_css %}{% include "_data_css.html" %}{% endblock %}
+{% block content %}
+<div class="main-container" style="display:block">
+  <div>
+    <section class="section">
+      <div class="dp-hero">
+        <p class="kicker"><a href="{{ hub_path }}" style="color:inherit">Afaceri în Brașov</a> · Piața imobiliară</p>
+        <h1>Tranzacții imobiliare în Brașov și în țară{% if latest %}: {{ period_label }}{% endif %}</h1>
+        {% if latest %}
+        <div class="dp-stats">
+          <div><b>{{ fmt_int(latest.brasov.municipiu_vanzari) }}</b><span>imobile vândute în municipiul Brașov{% if latest.brasov.municipiu_vanzari is none %} (ANCPI nu a publicat cifra){% endif %}</span></div>
+          {% if latest.brasov.judet_vanzari %}<div><b>{{ fmt_int(latest.brasov.judet_vanzari) }}</b><span>imobile vândute în județul Brașov</span></div>{% endif %}
+          <div><b>{{ fmt_int(latest.national.vanzari) }}</b><span>imobile vândute în România ({{ signed(latest.national.vanzari_diff_luna) }} față de luna anterioară)</span></div>
+          <div><b>{{ fmt_int(latest.national.ipoteci) }}</b><span>ipoteci în România{% if latest.national.ipoteci_diff_an is not none %} ({{ signed(latest.national.ipoteci_diff_an) }} față de anul trecut){% endif %}</span></div>
+        </div>
+        <p class="sub">Sursa: <a href="{{ latest.source_url }}" rel="noopener" target="_blank">comunicatul ANCPI din {{ latest.published[8:10] }}.{{ latest.published[5:7] }}.{{ latest.published[:4] }}</a>. Cifrele sunt copiate exact; diferențele sunt cele scrise de ANCPI.</p>
+        {% else %}
+        <p class="sub">Datele ANCPI nu sunt încă disponibile. Revino după publicarea următorului comunicat.</p>
+        {% endif %}
+      </div>
+    </section>
+    {% if latest %}
+    <section class="dp-section" id="brasov">
+      <h2>Brașovul, lună de lună</h2>
+      <p class="lead">ANCPI publică în comunicat doar primele și ultimele trei județe și reședințe de județ. Brașovul apare când e printre ele; în celelalte luni cifra lipsește („–”) și nu o estimăm.</p>
+      <div class="dp-wrap"><table class="dp-table">
+        <thead><tr><th>Luna</th><th class="n">Vânzări, municipiul Brașov</th><th class="n">Locul între reședințe</th><th class="n">Vânzări, județul Brașov</th><th class="n">Vânzări, România</th><th>Sursa</th></tr></thead>
+        <tbody>{% for r in rows %}<tr><td>{{ r.label }}</td><td class="n">{{ fmt_int(r.municipiu) }}</td><td class="n">{{ r.loc_resedinte or '–' }}</td><td class="n">{{ fmt_int(r.judet) }}</td><td class="n">{{ fmt_int(r.national) }}</td><td>{% if r.url %}<a href="{{ r.url }}" rel="noopener" target="_blank">ANCPI</a>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table></div>
+      {% if chart_bv %}<figure class="dp-section">{{ chart_bv.svg }}<figcaption class="dp-note">{{ chart_bv.desc }}</figcaption></figure>{% endif %}
+    </section>
+    <section class="dp-section" id="romania">
+      <h2>România: vânzări și ipoteci</h2>
+      <p class="lead">Imobile vândute (case, apartamente, terenuri) și ipoteci înscrise în toată țara. Lunile fără comunicat publicat apar ca „n/d”.</p>
+      {% if chart_sales %}<figure>{{ chart_sales.svg }}<figcaption class="dp-note">{{ chart_sales.desc }}</figcaption></figure>{% endif %}
+      {% if chart_mortg %}<figure>{{ chart_mortg.svg }}<figcaption class="dp-note">{{ chart_mortg.desc }}</figcaption></figure>{% endif %}
+      <h3>Unde s-a vândut cel mai mult în {{ period_label }}</h3>
+      <ul class="dp-list">
+        <li>Județe: {% for n, v in latest.lists.vanzari_top %}{{ n }} ({{ fmt_int(v) }}){{ ', ' if not loop.last }}{% endfor %}</li>
+        <li>Reședințe de județ: {% for n, v in latest.lists.resedinte_top %}{% if n == 'Brașov' %}<b>{{ n }} ({{ fmt_int(v) }})</b>{% else %}{{ n }} ({{ fmt_int(v) }}){% endif %}{{ ', ' if not loop.last }}{% endfor %}</li>
+        {% if latest.lists.ipoteci_top %}<li>Ipoteci: {% for n, v in latest.lists.ipoteci_top %}{{ n }} ({{ fmt_int(v) }}){{ ', ' if not loop.last }}{% endfor %}</li>{% endif %}
+        {% if latest.national.bunuri_viitoare %}<li>{{ fmt_int(latest.national.bunuri_viitoare) }} operațiuni de înscriere a bunurilor viitoare (locuințe care urmează să fie construite, Legea 207/2025)</li>{% endif %}
+      </ul>
+    </section>
+    {% endif %}
+    {% if reports %}
+    <section class="dp-section"><h2>Rapoartele lunare</h2>
+      <ul class="dp-list">{% for a in reports %}<li><a href="{{ article_href(a) }}">{{ a.title }}</a></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    <section class="dp-section">
+      <h2>De unde sunt datele</h2>
+      <p class="dp-note">Din <a href="{{ source_page }}" rel="noopener" target="_blank">comunicatele lunare ale ANCPI</a> (Agenția Națională de Cadastru și Publicitate Imobiliară). Din decembrie 2025, ANCPI nu mai publică tabelul complet pe județe, iar între iunie și septembrie 2026 nu a publicat comunicate. Nu completăm lunile lipsă. Ipotecile includ și refinanțările; ANCPI nu le separă.{% if latest %} Avem {{ months }} luni, începând cu {{ first_label }}.{% endif %}</p>
+    </section>
+  </div>
+</div>
+{% endblock %}
