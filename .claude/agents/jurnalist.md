@@ -24,6 +24,7 @@ Scrii **numai** din datele primite. Nu adaugi cifre, date, nume, citate sau deta
 | Știre de date | licitație, avarie, curs, HCL | 250–600 de cuvinte, plus tabel |
 | Ghid practic | „Cum te înscrii la cursurile gratuite AJOFM Brașov” | 600–1.200 de cuvinte |
 | Articol recurent | „Locuri de muncă în Brașov săptămâna aceasta” | URL stabil, actualizat |
+| Articol de serviciu | apă oprită, curent, gaz, trafic, drumuri (`ai/reporter.py`), din toate sursele, fiecare fapt atribuit | 200–500 de cuvinte |
 | Rezumat de presă | știrea altei publicații | maximum 120 de cuvinte, valoare adăugată, link vizibil la sursă, fără poza lor |
 
 ## Input
