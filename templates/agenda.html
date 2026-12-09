@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}{% if cat %}{{ cat_h1 }}: agenda pe zile{% else %}Ce faci în weekend în Brașov: agenda evenimentelor{% endif %} | KronPapir{% endblock %}
+{% block meta_description %}<meta name="description" content="{% if cat %}{{ cat_h1 }} în weekendul {{ agenda.weekend.label }} și în următoarele două săptămâni: titlu, oră, loc și link spre bilete, de pe site-urile oficiale ale instituțiilor.{% else %}Ce faci în weekend în Brașov ({{ agenda.weekend.label }}): concerte, teatru, operă, expoziții și evenimente pentru copii, apoi agenda pe zile pentru următoarele două săptămâni, cu link la bilete. Din programul oficial al instituțiilor.{% endif %}">{% endblock %}
+{% block robots %}<meta name="robots" content="{% if indexable %}index, follow{% else %}noindex, follow{% endif %}">{% endblock %}
+{% block canonical %}<link rel="canonical" href="{{ canonical }}">{% endblock %}
+{% block json_ld %}{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>{% endfor %}{% endblock %}
+{% block extra_css %}
+<style>
+  .ag-intro { color: var(--text-secondary); max-width: 68ch; margin-bottom: var(--space-md, 16px); }
+  .ag-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--space-lg, 24px); }
+  .ag-nav a { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; color: inherit; text-decoration: none; font-size: .9rem; }
+  .ag-nav a:hover, .ag-nav a.on { border-color: var(--primary); color: var(--primary); }
+  .ag-weekend { border-left: 4px solid var(--primary); padding: 4px 0 4px 16px; margin-bottom: var(--space-xl, 40px); }
+  .ag-weekend > h2, .ag-section > h2 { font-size: 1.35rem; margin: 0 0 6px; }
+  .ag-day { margin: 18px 0 6px; font-size: 1.05rem; }
+  .ag-list { list-style: none; padding: 0; margin: 0; }
+  .ag-list li { padding: 9px 0; border-bottom: 1px solid var(--border); }
+  .ag-time { display: inline-block; min-width: 4.2em; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .ag-list a.ag-t { color: inherit; font-weight: 600; text-decoration: none; }
+  .ag-list a.ag-t:hover { color: var(--primary); text-decoration: underline; }
+  .ag-meta { display: block; font-size: .85rem; color: var(--text-secondary); margin-top: 2px; }
+  .ag-meta a { color: var(--primary); }
+  .ag-cancel { display: inline-block; font-size: .7rem; font-weight: 700; color: #fff; background: #a33; border-radius: 4px; padding: 1px 6px; margin-right: 6px; vertical-align: 2px; }
+  .ag-cancelled .ag-t { text-decoration: line-through; }
+  .ag-section { margin-bottom: var(--space-xl, 40px); }
+  .ag-note { font-size: .9rem; color: var(--text-secondary); max-width: 70ch; }
+  .ag-note a { color: var(--primary); }
+  .ag-empty { color: var(--text-secondary); }
+</style>
+{% endblock %}
+{% macro item(g, show_day=False) -%}
+{% set ev = g.ev %}
+<li{% if ev.cancelled %} class="ag-cancelled"{% endif %}>{% if g.times and not show_day %}<span class="ag-time">{{ g.times[4:] if g.times.startswith('ora ') else '' }}</span>{% endif %}{% if ev.cancelled %}<span class="ag-cancel">ANULAT</span>{% endif %}{% if ev.url %}<a class="ag-t" href="{{ ev.url }}" rel="noopener" target="_blank">{{ ev.title }}</a>{% else %}<span class="ag-t">{{ ev.title }}</span>{% endif %}
+<span class="ag-meta">{% set parts = [] %}{% if show_day %}{% set _ = parts.append(g.when) %}{% elif g.times and not g.times.startswith('ora ') %}{% set _ = parts.append(g.times) %}{% endif %}{% if g.place %}{% set _ = parts.append(g.place) %}{% endif %}{% if ev.note %}{% set _ = parts.append(ev.note) %}{% endif %}{{ parts|join(' · ') }}{% if ev.ticket_url and not ev.cancelled %} · <a href="{{ ev.ticket_url }}" rel="noopener nofollow" target="_blank">Bilete</a>{% endif %}{% if not ev.url %} · <a href="{{ ev.source_url }}" rel="noopener" target="_blank">sursa</a>{% endif %}</span></li>
+{%- endmacro %}
+{% block content %}
+<div class="main-container" style="display:block"><section class="section">
+  <h1 class="section-title">{% if cat %}{{ cat_h1 }}{% else %}Ce faci în weekend în Brașov{% endif %}</h1>
+  <p class="ag-intro">{% if cat %}{{ cat_label }}: întâi weekendul {{ agenda.weekend.label }}, apoi zi cu zi până pe {{ agenda.horizon.day }} {{ ['ianuarie','februarie','martie','aprilie','mai','iunie','iulie','august','septembrie','octombrie','noiembrie','decembrie'][agenda.horizon.month - 1] }}.{% else %}Agenda culturală a Brașovului: întâi weekendul {{ agenda.weekend.label }} (de vineri seara până duminică), apoi zi cu zi pentru următoarele două săptămâni.{% endif %} Programul îl luăm în fiecare zi de pe site-urile oficiale ale instituțiilor; fiecare titlu duce la pagina evenimentului, iar „Bilete” la vânzarea online indicată de instituție.</p>
+
+  <nav class="ag-nav" aria-label="Categorii">
+    <a href="{{ hub_path }}"{% if not cat %} class="on" aria-current="page"{% endif %}>Toate</a>
+    {% for slug, label, n in chips %}<a href="{{ hub_path }}/{{ slug }}"{% if slug == cat %} class="on" aria-current="page"{% endif %}>{{ label }} ({{ n }})</a>{% endfor %}
+  </nav>
+
+  <div class="ag-weekend" id="weekend">
+    <h2>Weekendul {{ agenda.weekend.label }}</h2>
+    {% if agenda.weekend.days %}
+      {% for d in agenda.weekend.days %}
+      <h3 class="ag-day">{{ d.label }}</h3>
+      <ul class="ag-list">{% for g in d.groups %}{{ item(g) }}{% endfor %}</ul>
+      {% endfor %}
+    {% else %}
+      <p class="ag-empty">Deocamdată nu știm de {{ 'astfel de evenimente' if cat else 'spectacole sau concerte' }} în weekendul acesta. Instituțiile își publică programul de obicei cu câteva zile înainte.</p>
+    {% endif %}
+    {% if agenda.weekend.ongoing %}
+      <h3 class="ag-day">Deschise și în weekend</h3>
+      <ul class="ag-list">{% for g in agenda.weekend.ongoing %}{{ item(g, show_day=True) }}{% endfor %}</ul>
+    {% endif %}
+  </div>
+
+  <div class="ag-section" id="zile">
+    <h2>În următoarele două săptămâni</h2>
+    {% if agenda.days %}
+      {% for d in agenda.days %}
+      <h3 class="ag-day">{{ d.label }}</h3>
+      <ul class="ag-list">{% for g in d.groups %}{{ item(g) }}{% endfor %}</ul>
+      {% endfor %}
+    {% else %}
+      <p class="ag-empty">Nimic altceva anunțat până acum în afară de weekend.</p>
+    {% endif %}
+  </div>
+
+  {% if agenda.ongoing %}
+  <div class="ag-section" id="expozitii">
+    <h2>Expoziții și târguri deschise</h2>
+    <ul class="ag-list">{% for g in agenda.ongoing %}{{ item(g, show_day=True) }}{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  <p class="ag-note">{% if updated %}Actualizat: {{ updated }}.{% if stale %} Atenție: lista n-a mai fost actualizată de peste o zi și jumătate; verifică programul pe site-ul instituției.{% endif %} {% endif %}Orele și locurile sunt cele anunțate de instituții; se pot schimba, așa că verifică pe pagina evenimentului înainte să pleci.{% if sources %} Surse: {% for s in sources %}<a href="{{ s.url }}" rel="noopener" target="_blank">{{ s.name }}</a>{{ ', ' if not loop.last else '.' }}{% endfor %}{% endif %} Vezi și <a href="/surse">sursele noastre</a>.</p>
+</section></div>
+{% endblock %}
