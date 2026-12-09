@@ -145,9 +145,10 @@ def parse_anm(raw, station=ANM_STATION):
     return None
 
 
-def parse_met(raw, days=7, keep_hours=30):
+def parse_met(raw, days=8, keep_hours=30):
     """Prognoza MET: primele `keep_hours` ore (ora curentă și următoarele le alege caseta la afișare)
-    și următoarele zile complete (min/max, simbolul dimineții, precipitațiile)."""
+    și următoarele zile complete (min/max, simbolul dimineții, precipitațiile). Păstrăm 8 zile ca pagina să aibă 7
+    și după miezul nopții, până la următoarea citire."""
     series = json.loads(raw)["properties"]["timeseries"]
     hours, daily = [], {}
     for item in series:
