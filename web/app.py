@@ -29,6 +29,7 @@ from editorial import presentation as pres  # noqa: E402
 from editorial import store as editorial_store  # noqa: E402
 from editorial import markdown_export  # noqa: E402
 from web import jobs as jobs_web  # noqa: E402
+from web import agenda as agenda_web  # noqa: E402
 from web import business as business_web  # noqa: E402
 from web import avarii as avarii_web  # noqa: E402
 
@@ -2265,6 +2266,8 @@ app.add_template_global(pres.absolute_url, 'absolute_url')
 
 # Locuri de muncă Brașov (AJOFM): hub, pagini de ofertă, JobPosting (web/jobs.py)
 jobs_web.register(app, CATEGORIES)
+# Agenda culturală Brașov (web/agenda.py, date din python -m sources.agenda)
+agenda_web.register(app, CATEGORIES)
 
 # Afaceri în Brașov: firme (ONRC), licitații, joburi, știri economice (web/business.py)
 business_web.register(app, CATEGORIES, load_articles)
@@ -2472,6 +2475,10 @@ def _sitemap_page_entries():
         pass
     try:
         entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in avarii_web.sitemap_entries()]
+    except Exception:
+        pass
+    try:
+        entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in agenda_web.sitemap_entries()]
     except Exception:
         pass
     try:
