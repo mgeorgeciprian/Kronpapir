@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% set page_title = title %}
+{% block title %}{% if place %}Avarii {{ place }} azi: apă, curent și gaz oprite{% else %}Avarii Brașov azi: apă oprită, întreruperi de curent și gaz{% endif %} | KronPapir{% endblock %}
+{% block meta_description %}{% if place %}<meta name="description" content="{% if total %}{{ avarii_count(total, 'întrerupere anunțată', 'întreruperi anunțate') }} în {{ place }}, azi și în zilele următoare: străzile, orele și motivul, din anunțurile oficiale de apă, curent și gaz.{% else %}Acum nu e anunțată nicio întrerupere de apă, curent sau gaz în {{ place }}. Verificăm sursele oficiale de mai multe ori pe zi.{% endif %}">{% else %}<meta name="description" content="Unde se oprește apa, curentul sau gazul în județul Brașov azi și în zilele următoare: străzile, orele și motivul, din anunțurile Companiei Apa Brașov, ale Distribuție Energie Electrică România și ale Distrigaz Sud Rețele. Actualizat de mai multe ori pe zi.">{% endif %}{% endblock %}
+{% block robots %}<meta name="robots" content="{% if indexable %}index, follow{% else %}noindex, follow{% endif %}">{% endblock %}
+{% block canonical %}<link rel="canonical" href="{{ canonical }}">{% endblock %}
+{% block og_tags %}
+<meta property="og:title" content="{{ title }}">
+<meta property="og:description" content="Apă, curent și gaz oprite în {{ place or 'județul Brașov' }}: străzi, ore și link la anunțul oficial.">
+<meta property="og:image" content="https://kronpapir.ro{{ url_for('static', filename='images/og-image.png') }}">
+<meta property="og:url" content="{{ canonical }}">
+{% endblock %}
+{% block json_ld %}{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>{% endfor %}{% endblock %}
+{% block extra_css %}
+<style>
+  .av-intro { color: var(--text-secondary); max-width: 68ch; margin-bottom: var(--space-md, 16px); }
+  .av-lead { font-size: 1.05rem; max-width: 68ch; margin-bottom: 8px; }
+  .av-fresh { font-size: .9rem; color: var(--text-secondary); margin-bottom: var(--space-md, 16px); }
+  .av-stale { display: block; color: #8a3b00; font-weight: 600; margin-top: 4px; }
+  .av-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--space-lg, 24px); }
+  .av-nav a { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; color: inherit; text-decoration: none; font-size: .9rem; }
+  .av-nav a:hover { border-color: var(--primary); color: var(--primary); }
+  .av-type { margin-bottom: var(--space-xl, 40px); }
+  .av-type > h2 { font-size: 1.3rem; margin-bottom: 4px; }
+  .av-type > p { font-size: .9rem; color: var(--text-secondary); max-width: 70ch; }
+  .av-place { margin: 16px 0 4px; font-size: 1.05rem; }
+  .av-place a { color: inherit; }
+  .av-list { list-style: none; padding: 0; margin: 0; }
+  .av-list > li { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .av-when { font-weight: 600; }
+  .av-chip { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 6px; vertical-align: 2px; background: #eef0f3; color: #333; }
+  .av-chip.now { background: #b3261e; color: #fff; }
+  .av-chip.acc { background: #fde7d9; color: #7a3300; }
+  .av-meta { display: block; font-size: .88rem; color: var(--text-secondary); margin-top: 3px; }
+  .av-streets { margin: 4px 0 0; padding-left: 18px; font-size: .92rem; columns: 2 220px; }
+  .av-streets li { break-inside: avoid; }
+  .av-src { font-size: .85rem; }
+  .av-src a { color: var(--primary); }
+  .av-empty { font-size: .95rem; color: var(--text-secondary); }
+  .av-box { border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; margin-bottom: var(--space-lg, 24px); background: var(--surface); }
+  .av-box h2 { font-size: 1.05rem; margin: 0 0 6px; }
+  .av-box ul { margin: 0; padding-left: 18px; font-size: .92rem; }
+  .av-box a { color: var(--primary); }
+</style>
+{% endblock %}
+{% macro row(it, show_place=False) -%}
+<li>
+  {% if now_flag(it) %}<span class="av-chip now">ACUM</span>{% endif %}{% if it.fel %}<span class="av-chip{% if it.fel == 'accidentala' %} acc{% endif %}">{{ avarie_fel.get(it.fel, it.fel) }}</span>{% endif %}
+  <span class="av-when">{{ when(it) or 'Ora nu e precizată în anunț' }}</span>{% if show_place and avarie_place(it) %} · {{ avarie_place(it) }}{% endif %}
+  {% set meta = [] %}
+  {% if it.sate %}{% set _ = meta.append(('sat ' if it.sate|length == 1 else 'satele ') ~ it.sate|join(', ')) %}{% endif %}
+  {% if it.motiv %}{% set _ = meta.append('motiv: ' ~ it.motiv[:1]|lower ~ it.motiv[1:]) %}{% endif %}
+  {% if it.status %}{% set _ = meta.append('stare: ' ~ it.status) %}{% endif %}
+  {% if it.clienti %}{% set _ = meta.append(avarii_count(it.clienti, 'client afectat', 'clienți afectați')) %}{% endif %}
+  {% if it.interventii %}{% set _ = meta.append('lista zilnică de intervenții; nu înseamnă neapărat apă oprită') %}{% endif %}
+  {% if meta %}<span class="av-meta">{{ meta|join(' · ') }}</span>{% endif %}
+  {% set ls = avarie_lines(it) %}
+  {% if ls %}{% if ls|length > 12 %}<details><summary>{{ avarii_count(ls|length, 'stradă sau adresă', 'străzi sau adrese') }}</summary>{% endif %}<ul class="av-streets">{% for s in ls %}<li>{{ s }}</li>{% endfor %}</ul>{% if ls|length > 12 %}</details>{% endif %}{% endif %}
+  <span class="av-meta av-src">Sursa: <a href="{{ it.source_url }}" rel="noopener nofollow" target="_blank">{{ it.source_name }}</a>{% if it.doc_url %} (<a href="{{ it.doc_url }}" rel="noopener nofollow" target="_blank">comunicatul, document Word</a>){% endif %}</span>
+</li>
+{%- endmacro %}
+{% block content %}
+<div class="main-container" style="display:block"><section class="section">
+  <h1 class="section-title">{% if place %}Avarii în {{ place }}: apă, curent și gaz oprite{% else %}Avarii în Brașov azi: apă, curent și gaz oprite{% endif %}</h1>
+  <p class="av-lead">{% if total %}Azi{% if place %} în {{ place }}{% else %} în județul Brașov{% endif %}: {{ avarii_count(n_today.curent, 'întrerupere de curent', 'întreruperi de curent') }}, {{ avarii_count(n_today.apa, 'anunț de apă oprită', 'anunțuri de apă oprită') }} și {{ avarii_count(n_today.gaz, 'întrerupere de gaz', 'întreruperi de gaz') }}. În total, {{ avarii_count(total, 'întrerupere în curs sau anunțată', 'întreruperi în curs sau anunțate') }} pentru zilele următoare.{% else %}Acum nu e anunțată nicio întrerupere de apă, curent sau gaz{% if place %} în {{ place }}{% else %} în județul Brașov{% endif %}.{% endif %}</p>
+  <p class="av-intro">Adunăm anunțurile oficiale ale Companiei Apa Brașov, ale distribuitorului de energie (Distribuție Energie Electrică România, Transilvania Sud) și ale Distrigaz Sud Rețele. Străzile și orele sunt cele publicate de ei; fiecare rând are link la anunțul original. Planurile se mai schimbă: înainte să-ți organizezi ziua, verifică și sursa.</p>
+  <p class="av-fresh">{% if updated %}Actualizat la {{ updated }}.{% else %}Încă nu avem date.{% endif %}{% if stale %}<span class="av-stale">Datele n-au mai fost actualizate de peste 12 ore; verifică direct sursele de mai jos.</span>{% endif %}</p>
+
+  <nav class="av-nav" aria-label="Secțiuni">{% for key, label, heading, places in groups %}<a href="#{{ key }}">{{ heading }}</a>{% endfor %}{% if place %}<a href="{{ hub_path }}">Tot județul</a>{% endif %}</nav>
+
+  {% for key, label, heading, places in groups %}
+  <div class="av-type" id="{{ key }}">
+    <h2>{{ heading }}{% if place %} în {{ place }}{% endif %}</h2>
+    {% if key == 'gaz' %}<p>Distrigaz Sud Rețele publică întreruperile programate într-un tabel pe care nu îl citim automat (are verificare anti-robot). Aici apar avariile și sistările anunțate prin comunicate de presă; pentru lucrările programate verifică <a href="https://www.distrigazsud-retele.ro/clienti/utile-clienti/intreruperi-gaze-naturale/" rel="noopener" target="_blank">pagina lor</a>.</p>{% endif %}
+    {% if places %}
+      {% for ptitle, pslug, rows in places %}
+      {% if not place %}<h3 class="av-place">{% if pslug %}<a href="{{ hub_path }}/{{ pslug }}">{{ ptitle }}</a>{% else %}{{ ptitle }}{% endif %}</h3>{% endif %}
+      <ul class="av-list">{% for it in rows %}{{ row(it) }}{% endfor %}</ul>
+      {% endfor %}
+    {% else %}
+      <p class="av-empty">Nicio întrerupere de {{ {'curent': 'curent', 'apa': 'apă', 'gaz': 'gaz'}[key] }} anunțată acum{% if place %} în {{ place }}{% endif %}.</p>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  {% if ended %}
+  <div class="av-type" id="incheiate">
+    <h2>Încheiate recent în {{ place }}</h2>
+    <ul class="av-list">{% for it in ended %}<li><span class="av-chip">{{ avarie_types.get(it.tip, it.tip) }}</span><span class="av-when">{{ when(it) or '' }}</span><span class="av-meta">{{ it.archive_reason }}{% if it.strazi %} · {{ it.strazi[:6]|join(', ') }}{% if it.strazi|length > 6 %}…{% endif %}{% endif %}</span><span class="av-meta av-src">Sursa: <a href="{{ it.source_url }}" rel="noopener nofollow" target="_blank">{{ it.source_name }}</a></span></li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+
+  {% if places_with %}
+  <div class="av-box">
+    <h2>{% if place %}Alte localități cu întreruperi{% else %}Pe localități{% endif %}</h2>
+    <nav class="av-nav" aria-label="Localități" style="margin:0">{% for s, n, c in places_with %}<a href="{{ hub_path }}/{{ s }}">{{ n }} ({{ c }})</a>{% endfor %}</nav>
+  </div>
+  {% endif %}
+
+  <div class="av-box" id="surse">
+    <h2>Surse și ce faci la o avarie</h2>
+    <ul>
+      {% for s in sources %}<li><a href="{{ s.url }}" rel="noopener" target="_blank">{{ s.name }}</a>{% if s.ok %}: verificat la {{ s.checked }}{% elif s.checked %}: nu a răspuns la ultima verificare ({{ s.checked }}){% if s.last_ok %}; ultimele date de la {{ s.last_ok }}{% endif %}{% endif %}.</li>{% endfor %}
+      <li>Apă: dispeceratul Companiei Apa Brașov, 0268 926 (non-stop), potrivit <a href="https://www.apabrasov.ro/interventii-si-opriri-apa/" rel="noopener" target="_blank">site-ului companiei</a>.</li>
+      <li>Curent: 0800 500 929 pentru zona Transilvania Sud, potrivit <a href="https://www.distributie-energie.ro/intreruperi-deer/" rel="noopener" target="_blank">site-ului distribuitorului</a>.</li>
+      <li>Miros de gaze: 021 9281, 031 9031 sau 0800 877 778, numerele din comunicatele Distrigaz Sud Rețele. Aerisește, nu aprinde lumina și nu folosi aparate electrice.</li>
+    </ul>
+    <p class="av-meta">Pagina se actualizează automat de mai multe ori pe zi. Vezi și <a href="/surse">sursele noastre</a>.</p>
+  </div>
+</section></div>
+{% endblock %}
