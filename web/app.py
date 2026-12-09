@@ -51,8 +51,14 @@ CONTRIBUTORS_FILE = CONTRIBUTORS_DIR / 'users.json'
 CONTRIBUTOR_ARTICLES_DIR = CONTRIBUTORS_DIR / 'articles'
 
 # AdSense configuration
-ADSENSE_ENABLED = os.getenv('ADSENSE_ENABLED', 'false').lower() == 'true'
-ADSENSE_CLIENT_ID = os.getenv('ADSENSE_CLIENT_ID', 'ca-pub-XXXXXXXXXXXXXXXX')
+ADSENSE_CLIENT_ID = os.getenv('ADSENSE_CLIENT_ID', '').strip()
+# AdSense pornește doar cu un ID real (ca-pub- + 16 cifre) și ADSENSE_ENABLED=true în .env.
+ADSENSE_ENABLED = (os.getenv('ADSENSE_ENABLED', 'false').lower() == 'true'
+                   and re.fullmatch(r'ca-pub-\d{16}', ADSENSE_CLIENT_ID) is not None)
+# Sloturi manuale opționale; fără ele, reclamele vin din „Anunțuri automate” (setate în contul AdSense).
+ADSENSE_SLOT_HEADER = os.getenv('ADSENSE_SLOT_HEADER', '').strip()
+ADSENSE_SLOT_FOOTER = os.getenv('ADSENSE_SLOT_FOOTER', '').strip()
+GA_MEASUREMENT_ID = os.getenv('GA_MEASUREMENT_ID', '').strip()
 GOOGLE_SEARCH_CONSOLE_TOKEN = os.getenv('GOOGLE_SEARCH_CONSOLE_TOKEN', '')
 PIXABAY_API_KEY = os.getenv('PIXABAY_API_KEY', '')
 
@@ -496,103 +502,97 @@ def _fallback_copy_web(article):
 
 
 _analytics_lock = threading.Lock()
+_ANALYTICS_SKIP = ('/static', '/admin', '/api/', '/robots', '/sitemap', '/google6', '/colaborator/panou',
+                   '/colaborator/scrie', '/colaborator/editeaza', '/colaborator/sterge', '/colaborator/login',
+                   '/colaborator/logout', '/colaborator/inregistrare', '/llms.txt', '/favicon.ico')
 
-@app.before_request
-def track_visit():
-    """Lightweight internal analytics tracker."""
-    path = request.path
-    # Skip static, admin, API, SEO, contributor panel, and favicon paths
-    if any(path.startswith(p) for p in ('/static', '/admin', '/api/', '/robots', '/sitemap', '/google6', '/colaborator/panou', '/colaborator/scrie', '/colaborator/editeaza', '/colaborator/sterge', '/colaborator/login', '/colaborator/logout', '/colaborator/inregistrare')):
-        return
-    if path == '/favicon.ico':
-        return
 
-    # Skip bots
-    ua = (request.headers.get('User-Agent') or '').lower()
-    if any(bot in ua for bot in ('bot', 'crawler', 'spider', 'curl', 'wget', 'python-requests')):
-        return
+def _empty_analytics(today):
+    return {'date': today, 'total_views': 0, 'pages': {}, 'referrers': {},
+            'utm_sources': {}, 'utm_campaigns': {}, 'views': []}
 
+
+def _read_analytics(path, today):
+    """Citește fișierul zilei; dacă e stricat, păstrează o copie .corrupt și recuperează ce se poate."""
+    if not path.exists():
+        return _empty_analytics(today)
+    text = path.read_text(encoding='utf-8')
     try:
-        ANALYTICS_DIR.mkdir(parents=True, exist_ok=True)
-        today = datetime.now().strftime('%Y-%m-%d')
-        analytics_file = ANALYTICS_DIR / f'{today}.json'
+        data, _ = json.JSONDecoder(strict=False).raw_decode(text)
+        if isinstance(data, dict):
+            return data
+    except ValueError:
+        pass
+    try:
+        path.with_suffix(f'.corrupt-{int(time.time())}').write_text(text, encoding='utf-8')
+    except OSError:
+        pass
+    return _empty_analytics(today)
 
-        # Parse referrer domain
+
+def record_view(view, today=None):
+    """Adaugă o vizită în data/analytics/<zi>.json.
+
+    Gunicorn rulează mai multe procese: lock pe fișier (flock) între procese, plus scriere atomică,
+    ca fișierul să nu ajungă niciodată pe jumătate scris.
+    """
+    import fcntl
+    today = today or datetime.now().strftime('%Y-%m-%d')
+    ANALYTICS_DIR.mkdir(parents=True, exist_ok=True)
+    path = ANALYTICS_DIR / f'{today}.json'
+    with _analytics_lock, open(ANALYTICS_DIR / '.lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            data = _read_analytics(path, today)
+            data['total_views'] = data.get('total_views', 0) + 1
+            pages = data.setdefault('pages', {})
+            pages[view['path']] = pages.get(view['path'], 0) + 1
+            refs = data.setdefault('referrers', {})
+            refs[view['referrer']] = refs.get(view['referrer'], 0) + 1
+            if view['utm_source']:
+                src = data.setdefault('utm_sources', {})
+                src[view['utm_source']] = src.get(view['utm_source'], 0) + 1
+            if view['utm_campaign']:
+                camp = data.setdefault('utm_campaigns', {}).setdefault(
+                    view['utm_campaign'], {'count': 0, 'source': view['utm_source']})
+                camp['count'] = camp.get('count', 0) + 1
+            data['views'] = (data.get('views', []) + [view])[-500:]
+            tmp = path.with_suffix(f'.tmp-{os.getpid()}')
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, path)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+@app.after_request
+def track_visit(response):
+    """Statistici interne: doar paginile care există (200, HTML sau Markdown), fără boți și fără admin."""
+    try:
+        path = request.path
+        if request.method != 'GET' or response.status_code != 200 or path.startswith(_ANALYTICS_SKIP):
+            return response
+        if not (response.mimetype or '').startswith(('text/html', 'text/markdown')):
+            return response
+        ua = (request.headers.get('User-Agent') or '').lower()
+        if not ua or any(bot in ua for bot in ('bot', 'crawler', 'spider', 'curl', 'wget', 'python-requests', 'headless')):
+            return response
         referrer = request.referrer or ''
-        if referrer:
-            try:
-                referrer_domain = urllib.parse.urlparse(referrer).netloc or 'direct'
-            except Exception:
-                referrer_domain = 'direct'
-        else:
+        try:
+            referrer_domain = urllib.parse.urlparse(referrer).netloc or 'direct' if referrer else 'direct'
+        except Exception:
             referrer_domain = 'direct'
-
-        # UTM params
-        utm_source = request.args.get('utm_source', '')
-        utm_medium = request.args.get('utm_medium', '')
-        utm_campaign = request.args.get('utm_campaign', '')
-
-        view = {
+        record_view({
             'path': path,
             'referrer': referrer_domain,
-            'utm_source': utm_source,
-            'utm_medium': utm_medium,
-            'utm_campaign': utm_campaign,
+            'utm_source': request.args.get('utm_source', ''),
+            'utm_medium': request.args.get('utm_medium', ''),
+            'utm_campaign': request.args.get('utm_campaign', ''),
             'timestamp': datetime.now().isoformat(),
-        }
-
-        with _analytics_lock:
-            # Load existing data
-            if analytics_file.exists():
-                with open(analytics_file, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-            else:
-                data = {
-                    'date': today,
-                    'total_views': 0,
-                    'pages': {},
-                    'referrers': {},
-                    'utm_sources': {},
-                    'utm_campaigns': {},
-                    'views': [],
-                }
-
-            # Update summary counters
-            data['total_views'] = data.get('total_views', 0) + 1
-            pages = data.get('pages', {})
-            pages[path] = pages.get(path, 0) + 1
-            data['pages'] = pages
-
-            referrers = data.get('referrers', {})
-            referrers[referrer_domain] = referrers.get(referrer_domain, 0) + 1
-            data['referrers'] = referrers
-
-            if utm_source:
-                utm_sources = data.get('utm_sources', {})
-                utm_sources[utm_source] = utm_sources.get(utm_source, 0) + 1
-                data['utm_sources'] = utm_sources
-
-            if utm_campaign:
-                # Store campaign with source for context
-                campaign_key = utm_campaign
-                utm_campaigns = data.get('utm_campaigns', {})
-                if campaign_key not in utm_campaigns:
-                    utm_campaigns[campaign_key] = {'count': 0, 'source': utm_source}
-                utm_campaigns[campaign_key]['count'] = utm_campaigns[campaign_key].get('count', 0) + 1
-                data['utm_campaigns'] = utm_campaigns
-
-            # Append to views array (cap at 500)
-            views = data.get('views', [])
-            views.append(view)
-            if len(views) > 500:
-                views = views[-500:]
-            data['views'] = views
-
-            # Write back
-            with open(analytics_file, 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+        })
     except Exception as e:
         print(f"Analytics tracking error: {e}")
+    return response
 
 
 @app.route('/')
@@ -1143,29 +1143,14 @@ def admin_dashboard():
 
     try:
         today_dt = datetime.now()
-        # Today
-        today_file = ANALYTICS_DIR / f'{today}.json'
-        if today_file.exists():
-            with open(today_file, 'r', encoding='utf-8') as f:
-                analytics_today = json.load(f)
-
-        # Yesterday
+        # Today, yesterday, last 7 days (fișierele stricate se recuperează, nu opresc panoul)
+        analytics_today = _read_analytics(ANALYTICS_DIR / f'{today}.json', today)
         yesterday = (today_dt - timedelta(days=1)).strftime('%Y-%m-%d')
-        yesterday_file = ANALYTICS_DIR / f'{yesterday}.json'
-        if yesterday_file.exists():
-            with open(yesterday_file, 'r', encoding='utf-8') as f:
-                analytics_yesterday = json.load(f)
-
-        # Last 7 days
+        analytics_yesterday = _read_analytics(ANALYTICS_DIR / f'{yesterday}.json', yesterday)
         for i in range(6, -1, -1):
             day = (today_dt - timedelta(days=i)).strftime('%Y-%m-%d')
-            day_file = ANALYTICS_DIR / f'{day}.json'
-            if day_file.exists():
-                with open(day_file, 'r', encoding='utf-8') as f:
-                    day_data = json.load(f)
-                analytics_week.append({'date': day, 'views': day_data.get('total_views', 0)})
-            else:
-                analytics_week.append({'date': day, 'views': 0})
+            day_data = _read_analytics(ANALYTICS_DIR / f'{day}.json', day)
+            analytics_week.append({'date': day, 'views': day_data.get('total_views', 0)})
     except Exception as e:
         print(f"Error loading analytics: {e}")
 
@@ -2194,6 +2179,23 @@ def admin_contributor_status(contributor_id):
 
 
 _STYLE_CSS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'static', 'css', 'style.css')
+
+
+@app.context_processor
+def inject_ads():
+    """AdSense și Analytics pe toate paginile, din .env (nu doar pe rutele care le trimit explicit)."""
+    return {'adsense_enabled': ADSENSE_ENABLED, 'adsense_client_id': ADSENSE_CLIENT_ID,
+            'adsense_slot_header': ADSENSE_SLOT_HEADER, 'adsense_slot_footer': ADSENSE_SLOT_FOOTER,
+            'ga_measurement_id': GA_MEASUREMENT_ID if re.fullmatch(r'G-[A-Z0-9]{6,12}', GA_MEASUREMENT_ID) else ''}
+
+
+@app.route('/ads.txt')
+def ads_txt():
+    """ads.txt: declară Google drept vânzător autorizat; 404 până există un ID AdSense real."""
+    if not re.fullmatch(r'ca-pub-\d{16}', ADSENSE_CLIENT_ID):
+        abort(404)
+    pub = ADSENSE_CLIENT_ID.replace('ca-', '')
+    return Response(f'google.com, {pub}, DIRECT, f08c47fec0942fa0\n', mimetype='text/plain')
 
 
 @app.context_processor

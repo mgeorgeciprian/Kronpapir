@@ -29,12 +29,11 @@
   <!-- <meta name="google-site-verification" content="YOUR-VERIFICATION-CODE"> -->
   {% endif %}
 
-  <!-- Google AdSense Script (Uncomment after approval) -->
+  {# Google AdSense: pornește din .env (ADSENSE_ENABLED=true + ADSENSE_CLIENT_ID=ca-pub-…).
+     Consimțământul (UE) îl cere CMP-ul Google, configurat în AdSense > Confidențialitate și mesaje. #}
   {% if adsense_enabled %}
+  <meta name="google-adsense-account" content="{{ adsense_client_id }}">
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client={{ adsense_client_id }}" crossorigin="anonymous"></script>
-  {% else %}
-  <!-- Google AdSense - Uncomment after approval -->
-  <!-- <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXXXXXXXX" crossorigin="anonymous"></script> -->
   {% endif %}
 
   <!-- Open Graph Tags -->
@@ -351,13 +350,14 @@
   {% endif %}
 
   <!-- Header Ad Slot or Recommended Articles -->
-  {% if adsense_enabled %}
-  <!-- Leaderboard Ad (728x90) -->
+  {% if adsense_enabled and adsense_slot_header %}
   <div class="container" style="margin-top: var(--space-md); margin-bottom: var(--space-md); text-align: center;">
     <ins class="adsbygoogle"
-         style="display:inline-block;width:728px;height:90px"
+         style="display:block"
          data-ad-client="{{ adsense_client_id }}"
-         data-ad-slot="XXXXXXXXXX"></ins>
+         data-ad-slot="{{ adsense_slot_header }}"
+         data-ad-format="auto"
+         data-full-width-responsive="true"></ins>
     <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
   </div>
   {% elif random_articles and random_articles|length > 0 and not hide_ticker %}
@@ -380,13 +380,14 @@
   </main>
 
   <!-- Footer Ad Slot or Recommended Articles -->
-  {% if adsense_enabled %}
-  <!-- Leaderboard Ad (728x90) -->
+  {% if adsense_enabled and adsense_slot_footer %}
   <div class="container" style="margin-bottom: var(--space-lg); text-align: center;">
     <ins class="adsbygoogle"
-         style="display:inline-block;width:728px;height:90px"
+         style="display:block"
          data-ad-client="{{ adsense_client_id }}"
-         data-ad-slot="YYYYYYYYY"></ins>
+         data-ad-slot="{{ adsense_slot_footer }}"
+         data-ad-format="auto"
+         data-full-width-responsive="true"></ins>
     <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
   </div>
   {% elif random_articles and random_articles|length > 3 %}
@@ -461,7 +462,7 @@
   </footer>
 
   <!-- Cookie Banner -->
-  {% include 'cookie_banner.html' %}
+  {% if not adsense_enabled %}{% include 'cookie_banner.html' %}{% endif %}{# cu AdSense, consimțământul îl cere CMP-ul Google #}
 
   <!-- Info Bar + Weather + Air Quality + Exchange Rate Scripts -->
   <script>

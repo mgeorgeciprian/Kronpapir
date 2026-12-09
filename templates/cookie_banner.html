@@ -47,18 +47,17 @@
     }
 
     function loadAnalytics() {
-      // Google Analytics
-      if (window.gtag === undefined) {
-        const script = document.createElement('script');
-        script.async = true;
-        script.src = 'https://www.googletagmanager.com/gtag/js?id=G-XXXXXXXXXX'; // Replace with actual GA ID
-        document.head.appendChild(script);
-
-        window.dataLayer = window.dataLayer || [];
-        function gtag(){dataLayer.push(arguments);}
-        gtag('js', new Date());
-        gtag('config', 'G-XXXXXXXXXX'); // Replace with actual GA ID
-      }
+      // Google Analytics: doar dacă GA_MEASUREMENT_ID e setat în .env
+      const gaId = '{{ ga_measurement_id }}';
+      if (!gaId || window.gtag !== undefined) return;
+      const script = document.createElement('script');
+      script.async = true;
+      script.src = 'https://www.googletagmanager.com/gtag/js?id=' + gaId;
+      document.head.appendChild(script);
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function(){dataLayer.push(arguments);};
+      gtag('js', new Date());
+      gtag('config', gaId);
     }
 
     // Check if banner should be shown
