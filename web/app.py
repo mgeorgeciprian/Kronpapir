@@ -35,6 +35,9 @@ from web import avarii as avarii_web  # noqa: E402
 from web import autorizatii as autorizatii_web  # noqa: E402
 from web import posturi as posturi_web  # noqa: E402
 from web import iarna as iarna_web  # noqa: E402
+from web import imobiliare as imobiliare_web  # noqa: E402
+from web import sport as sport_web  # noqa: E402
+from web import educatie as educatie_web  # noqa: E402
 
 app = Flask(__name__, template_folder='../templates', static_folder='../static')
 app.config['JSON_SORT_KEYS'] = False
@@ -2285,6 +2288,10 @@ avarii_web.register(app, CATEGORIES)
 # Autorizații de construire (web/autorizatii.py) și concursuri pentru posturi la stat (web/posturi.py)
 autorizatii_web.register(app, CATEGORIES)
 posturi_web.register(app, CATEGORIES)
+# Piața imobiliară ANCPI, hochei Corona Brașov, rezultate BAC / Evaluare Națională
+imobiliare_web.register(app)
+sport_web.register(app)
+educatie_web.register(app)
 # Iarna în Brașov: pârtii, avertizări ANM, drumuri (web/iarna.py)
 iarna_web.register(app, CATEGORIES)
 
@@ -2479,7 +2486,7 @@ def _sitemap_lastmod(article):
 
 def _sitemap_page_entries():
     today = datetime.now().strftime('%Y-%m-%d')
-    paths = ['/', '/local', '/national', '/editoriale', '/afaceri-brasov', '/afaceri-brasov/licitatii', '/afaceri-brasov/primaria-brasov', '/despre', '/politica-editoriala',
+    paths = ['/', '/local', '/national', '/editoriale', '/afaceri-brasov', '/afaceri-brasov/licitatii', '/afaceri-brasov/primaria-brasov', '/afaceri-brasov/imobiliare', '/sport-brasov', '/despre', '/politica-editoriala',
              '/surse', '/confidentialitate', '/termeni', '/contact']
     paths += [f'/categorie/{c}' for c in CATEGORIES]
     entries = [{'loc': SITEMAP_BASE + p, 'lastmod': today} for p in paths]
@@ -2495,6 +2502,10 @@ def _sitemap_page_entries():
         entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in autorizatii_web.sitemap_entries()]
     except Exception as e:
         app.logger.warning('Sitemap: autorizațiile nu s-au putut adăuga: %s', e)
+    try:
+        entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in educatie_web.sitemap_entries()]
+    except Exception as e:
+        app.logger.warning('Sitemap: educația nu s-a putut adăuga: %s', e)
     try:
         entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in agenda_web.sitemap_entries()]
     except Exception:

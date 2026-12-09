@@ -522,7 +522,7 @@ def hub():
     articles = loader(all_types=True)
     articles = [a for a in articles if not a.get("duplicate_of") and not a.get("is_editorial")]
     news = [a for a in articles if _is_business(a) and not _is_public_doc(a)][:8]
-    reports = [a for a in articles if str(a.get("id", "")).startswith(("onrc-raport-", "ajofm-raport-"))][:6]
+    reports = [a for a in articles if str(a.get("id", "")).startswith(("onrc-raport-", "ajofm-raport-", "ancpi-raport-"))][:6]
     ctx = {"payload": payload, "pb": primaria_groups(load_brasovcity(), explanations=load_explanations()), "primaria_path": PRIMARIA_PATH, "news": news, "reports": reports,
            "hub_path": HUB_PATH,
            "categories": current_app.config.get("KP_CATEGORIES", {}),
