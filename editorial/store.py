@@ -153,7 +153,7 @@ def publish_editorial_automatic(article: dict) -> dict:
     """Publică direct un editorial care a trecut fact-check-ul: scor ≥ 8 și nicio eroare blocantă.
 
     Excepție aprobată de George pe 09.12.2026: le citește dimineața și le șterge pe cele greșite.
-    Rămâne neverificat (fără reviewed_by), deci primește noindex până îl marchează George.
+    Rămâne neverificat (fără reviewed_by), dar se indexează (index_approved_by, cerut de George).
     """
     if article.get("source_type") != "editorial":
         raise ValueError("publish_editorial_automatic e doar pentru editoriale.")
@@ -171,6 +171,9 @@ def publish_editorial_automatic(article: dict) -> dict:
     article["reviewed_by"] = ""
     article["reviewed_at"] = ""
     article["auto_published"] = True
+    # George a cerut pe 09.12.2026 ca editorialele publicate automat să intre direct la indexare.
+    article.setdefault("index_approved_by", "George (regulă automată)")
+    article.setdefault("index_approved_at", now)
     article.pop("draft_reason", None)
     _write_json_atomic(PROCESSED_DIR / f"{_safe_id(article['id'])}.json", article)
     logger.info(f"✅ Editorial publicat automat (scor {score}): {article.get('title', '')[:60]}")

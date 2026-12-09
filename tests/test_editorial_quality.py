@@ -39,6 +39,8 @@ def test_draft_gets_fact_check_and_drops_inputs(monkeypatch):
 
 def test_good_editorial_is_published_automatically(monkeypatch):
     import editorial.store as store
+    import utils.seo
+    monkeypatch.setattr(utils.seo, "notify_search_engines", lambda urls: None)
     published = {}
     monkeypatch.setattr(run_pipeline, "fact_check_editorial",
                         lambda ed, inputs: {"scor": 8, "erori_blocante": [], "recomandari": [], "model": "m"})
@@ -47,6 +49,8 @@ def test_good_editorial_is_published_automatically(monkeypatch):
     art = run_pipeline.save_editorial_draft({"title": "T", "content": "C", "_inputs": [_art(1, 1000)]})
     assert art["status"] == "published" and art["auto_published"] is True
     assert art["reviewed_by"] == "" and published["path"].parent == store.PROCESSED_DIR
+    from editorial import presentation as pres
+    assert art["index_approved_by"] and not pres.should_noindex(art)
 
 
 def test_editorial_with_errors_or_low_score_stays_draft(monkeypatch):

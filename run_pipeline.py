@@ -100,7 +100,14 @@ def save_editorial_draft(editorial):
         editorial['fact_check'] = {k: result.get(k) for k in ('scor', 'erori_blocante', 'recomandari', 'model')}
         errors = len(result.get('erori_blocante') or [])
         if (result.get('scor') or 0) >= 8 and errors == 0:
-            return publish_editorial_automatic(editorial)
+            published = publish_editorial_automatic(editorial)
+            try:
+                from editorial.presentation import article_url
+                from utils.seo import notify_search_engines
+                notify_search_engines([article_url(published)])
+            except Exception as e:
+                logger.warning(f"   ⚠️ IndexNow pentru editorial eșuat: {e}")
+            return published
         reason += f" Fact-check automat: scor {result['scor']}/10, {errors} {'eroare' if errors == 1 else 'erori'}."
     else:
         reason += " Fact-check automat indisponibil: verifică faptele manual."
