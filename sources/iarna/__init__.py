@@ -14,6 +14,8 @@ Rezultatul: data/iarna/status.json (ce e valabil acum, fiecare element cu sursa,
 72 de ore, cu motivul și ziua arhivării). O sursă căzută nu le șterge pe celelalte și nici datele ei
 vechi: pagina le arată ca „neactualizate” după pragurile din `web/iarna.py`.
 
+Sursa ANM e oprită implicit; o pornește variabila de mediu IARNA_ANM=on (vezi `anm_enabled`).
+
 Rulare: python -m sources.iarna [--only anm,trafic,poiana] [--dry-run] [--data-dir DIR]
 """
 import argparse
@@ -34,6 +36,12 @@ TZ = ZoneInfo("Europe/Bucharest")
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 ROADS_KEEP = timedelta(hours=72)    # anunțurile de trafic rămân în status.json 72 de ore
 ALL_SOURCES = ("anm", "trafic", "poiana")
+
+
+def anm_enabled():
+    """IARNA_ANM=on pornește sursa ANM; implicit e oprită (decizia lui George, 09.12.2026:
+    până la acordul scris al ANM nu cerem și nu afișăm nimic de pe meteoromania.ro)."""
+    return os.environ.get("IARNA_ANM", "off").strip().lower() in ("on", "1", "true", "da")
 
 SOURCE_INFO = {
     "anm": {"name": anm.SOURCE, "url": anm.WARNINGS_PAGE},
@@ -181,7 +189,10 @@ def run(data_dir=None, only=ALL_SOURCES, dry_run=False, now=None, client=None):
             return None
         return result
 
-    if "anm" in only:
+    if "anm" in only and not anm_enabled():
+        log.info("ANM oprit (IARNA_ANM=off): nu cerem avertizări, nowcasting sau stații")
+        report["anm"] = {"skipped": "IARNA_ANM=off"}
+    elif "anm" in only:
         fresh, feeds = [], set()
         general = attempt("anm", lambda: anm.parse_warnings(client.get(anm.WARNINGS_URL, accept="application/xml"), stamp))
         if general is not None:
