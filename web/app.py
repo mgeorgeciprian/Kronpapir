@@ -37,6 +37,7 @@ from web import posturi as posturi_web  # noqa: E402
 from web import iarna as iarna_web  # noqa: E402
 from web import vreme as vreme_web  # noqa: E402
 from web import azi as azi_web  # noqa: E402
+from web import ratbv as ratbv_web  # noqa: E402
 from web import imobiliare as imobiliare_web  # noqa: E402
 from web import sport as sport_web  # noqa: E402
 from web import educatie as educatie_web  # noqa: E402
@@ -2290,6 +2291,8 @@ educatie_web.register(app)
 iarna_web.register(app, CATEGORIES)
 # Vremea în Brașov: pagina /vremea-brasov (web/vreme.py)
 vreme_web.register(app)
+# Autobuze Brașov: orarele tuturor liniilor RAT (web/ratbv.py)
+ratbv_web.register(app, CATEGORIES)
 
 
 # ============================================================
@@ -2512,6 +2515,10 @@ def _sitemap_page_entries():
         pass
     try:
         entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in vreme_web.sitemap_entries()]
+    except Exception:
+        pass
+    try:
+        entries += [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in ratbv_web.sitemap_entries()]
     except Exception:
         pass
     try:

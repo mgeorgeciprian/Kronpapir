@@ -270,7 +270,7 @@
         </table>{% endfor %}
       </div>
     </details>
-    <p class="ia-bus-foot">{% if b.note %}Nota RAT: „Numărul de curse se suplimentează în funcție de fluxul de călători.” {% endif %}Pagina RAT nu spune ce program se aplică în zilele de sărbătoare legală: atunci verifică pe <a href="{{ b.line_url }}" rel="noopener nofollow" target="_blank">ratbv.ro</a>.{% if b.pdf_url %} Orarul oficial în <a href="{{ b.pdf_url }}" rel="noopener nofollow" target="_blank">PDF</a>.{% endif %}</p>
+    <p class="ia-bus-foot">{% if b.note %}Nota RAT: „Numărul de curse se suplimentează în funcție de fluxul de călători.” {% endif %}Pagina RAT nu spune ce program se aplică în zilele de sărbătoare legală: atunci verifică pe <a href="{{ b.line_url }}" rel="noopener nofollow" target="_blank">ratbv.ro</a>.{% if b.pdf_url %} Orarul oficial în <a href="{{ b.pdf_url }}" rel="noopener nofollow" target="_blank">PDF</a>.{% endif %} Orele din fiecare stație a liniei: <a href="/autobuze-brasov/linia-20">linia 20 în Autobuze Brașov</a>; celelalte linii RAT: <a href="/autobuze-brasov">toate autobuzele din Brașov</a>.</p>
   {% endif %}
   {% if not full %}<p class="ia-more"><a href="{{ hub_path }}/{{ pages.autobuz.slug }}">Programul complet al autobuzului 20 →</a></p>{% endif %}
 </section>

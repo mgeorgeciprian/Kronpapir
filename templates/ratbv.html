@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}{{ meta.title }} | KronPapir{% endblock %}
+{% block meta_description %}<meta name="description" content="{{ meta.description }}">{% endblock %}
+{% block canonical %}<link rel="canonical" href="{{ canonical }}">{% endblock %}
+{% block json_ld %}{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>{% endfor %}{% endblock %}
+{% block extra_css %}
+<style>
+  .rb-hero { border-radius: var(--radius-lg); padding: 22px 24px; margin-bottom: var(--space-lg); color: #f5f1e8;
+    background: linear-gradient(160deg, #1a2f24 0%, #1f4a33 55%, #2d5a3d 100%); }
+  .rb-kicker { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: #cfe6d6; margin: 0 0 6px; }
+  .rb-kicker a { color: inherit; }
+  .rb-hero h1 { font-family: var(--font-serif); font-size: clamp(1.45rem, 3.2vw, 2.05rem); line-height: 1.2; margin: 0 0 8px; color: #fff; }
+  .rb-hero p { margin: 0; color: #dfece3; max-width: 72ch; }
+  .rb-search { width: 100%; margin-top: 14px; padding: 11px 14px; border-radius: var(--radius-lg); border: 0; font-size: 1rem; }
+  .rb-block { margin-bottom: var(--space-lg); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 20px; }
+  .rb-block h2 { font-size: 1.2rem; margin: 0 0 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .rb-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 2.4em; height: 2em; padding: 0 .5em;
+    border-radius: 8px; background: var(--primary); color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; text-decoration: none; }
+  .rb-badge.metropolitane { background: #1d5d8a; } .rb-badge.aeroport { background: #7a3e8e; }
+  .rb-lines { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
+  .rb-lines a { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-lg);
+    color: inherit; text-decoration: none; background: var(--background); }
+  .rb-lines a:hover { border-color: var(--primary); }
+  .rb-lines span.n { font-size: .9rem; line-height: 1.25; }
+  .rb-stops-az { columns: 3 220px; column-gap: 20px; padding: 0; margin: 0; list-style: none; font-size: .92rem; }
+  .rb-stops-az li { break-inside: avoid; padding: 3px 0; }
+  .rb-stops-az a { color: var(--primary); text-decoration: none; }
+  .rb-stops-az small { color: var(--text-secondary); }
+  .rb-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: var(--space-md); }
+  .rb-tabs a { padding: 7px 14px; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; color: inherit; background: var(--surface); font-size: .9rem; }
+  .rb-route { list-style: none; padding: 0; margin: 0; }
+  .rb-route li { display: grid; grid-template-columns: 18px 1fr auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--border); }
+  .rb-route li:first-child { border-top: 0; }
+  .rb-route .dot { width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--primary); background: var(--surface); justify-self: center; }
+  .rb-route li.end .dot { background: var(--primary); }
+  .rb-route a { color: inherit; text-decoration: none; font-weight: 600; }
+  .rb-route a:hover { color: var(--primary); }
+  .rb-next { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .rb-next span { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); font-size: .82rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rb-next span.first { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .rb-next em { font-style: normal; font-size: .8rem; color: var(--text-secondary); }
+  .rb-table { width: 100%; border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabular-nums; }
+  .rb-table th { width: 3.2em; text-align: left; padding: 4px 6px; color: var(--text-secondary); vertical-align: top; }
+  .rb-table td { padding: 4px 6px; border-top: 1px solid var(--border); word-spacing: .45em; }
+  .rb-table tr.now td, .rb-table tr.now th { background: #eef6f0; }
+  .rb-meta { font-size: .85rem; color: var(--text-secondary); margin: 0 0 12px; }
+  .rb-meta a, .rb-note a { color: var(--primary); }
+  .rb-warn { padding: 10px 14px; border-radius: var(--radius-lg); background: #fff3e0; color: #6b3d00; margin-bottom: 12px; font-size: .9rem; }
+  .rb-row { padding: 12px 0; border-top: 1px solid var(--border); }
+  .rb-row:first-of-type { border-top: 0; }
+  .rb-row-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .rb-row-head .to { flex: 1; min-width: 160px; }
+  .rb-row details { margin-top: 8px; }
+  .rb-row summary { cursor: pointer; color: var(--primary); font-size: .88rem; }
+  .rb-note { font-size: .88rem; color: var(--text-secondary); max-width: 75ch; }
+  @media (max-width: 600px) { .rb-route li { grid-template-columns: 14px 1fr; } .rb-route .rb-next { grid-column: 2; justify-content: flex-start; } }
+</style>
+{% endblock %}
+{% block content %}
+<div class="main-container" style="display:block"><section class="section" style="max-width: 980px">
+
+{% macro nextlist(r) %}
+  {% if r.next %}<span class="rb-next">{% for n in r.next %}<span class="{{ 'first' if loop.first }}" title="în {{ n.in_min }} min">{{ n.time }}</span>{% endfor %}{% if r.next[0].in_min < 60 %}<em>în {{ r.next[0].in_min }} min</em>{% endif %}</span>
+  {% elif r.tomorrow %}<span class="rb-next"><em>mâine de la</em><span>{{ r.tomorrow }}</span></span>{% endif %}
+{% endmacro %}
+
+{% if kind == 'hub' %}
+  <header class="rb-hero">
+    <p class="rb-kicker">Transport public · RAT Brașov</p>
+    <h1>Autobuze Brașov: orarul tuturor liniilor</h1>
+    <p>{{ v.n_lines }} de linii RAT, urbane și metropolitane, cu orele din fiecare stație și următoarele plecări de acum. Datele vin din afișajele oficiale ratbv.ro{% if v.updated %}, verificate pe {{ v.updated }}{% endif %}.</p>
+    <input class="rb-search" type="search" id="rb-q" placeholder="Caută linia sau stația (ex. 5, Livada Poștei)" aria-label="Caută linia sau stația">
+  </header>
+  {% for g in v.groups %}
+  <section class="rb-block rb-filter">
+    <h2>{{ g.title }}</h2>
+    <ul class="rb-lines">
+      {% for ln in g.lines %}<li data-q="{{ ln.code|lower }} {{ ln.name|lower }}"><a href="{{ ln.path }}"><span class="rb-badge {{ g.key }}">{{ ln.code }}</span><span class="n">{{ ln.name }}</span></a></li>{% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+  {% if v.stops %}
+  <section class="rb-block rb-filter">
+    <h2>Stații de la A la Z</h2>
+    <ul class="rb-stops-az">
+      {% for s in v.stops %}<li data-q="{{ s.name|lower }}"><a href="{{ s.path }}">{{ s.name }}</a> <small>{{ s.codes|join(', ') }}</small></li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  <script>
+  (function () {
+    var q = document.getElementById('rb-q');
+    if (!q) return;
+    var strip = function (s) { return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); };
+    q.addEventListener('input', function () {
+      var t = strip(q.value);
+      document.querySelectorAll('.rb-filter li').forEach(function (li) {
+        li.style.display = !t || strip(li.getAttribute('data-q')).indexOf(t) !== -1 ? '' : 'none';
+      });
+    });
+  })();
+  </script>
+
+{% elif kind == 'line' %}
+  <header class="rb-hero">
+    <p class="rb-kicker"><a href="{{ hub_path }}">Autobuze Brașov</a> · linia {{ v.code }}</p>
+    <h1><span class="rb-badge {{ v.group }}">{{ v.code }}</span> {{ v.name }}</h1>
+    <p>Toate stațiile, în ordine, cu următoarele plecări de acum ({{ v.day_label }}). Apasă pe o stație pentru orarul ei complet și pentru celelalte linii care opresc acolo.</p>
+  </header>
+  {% if v.directions|length > 1 %}
+  <nav class="rb-tabs">{% for d in v.directions %}<a href="#{{ d.key }}">Spre {{ d.to }}</a>{% endfor %}</nav>
+  {% endif %}
+  {% for d in v.directions %}
+  <section class="rb-block" id="{{ d.key }}">
+    <h2>Spre {{ d.to }}</h2>
+    <p class="rb-meta">De la {{ d.from }}{% if d.valid_from %} · orar valabil din {{ d.valid_from }}{% endif %}{% if d.today_kind %} · azi: program {{ d.today_kind }}{% endif %} · <a href="{{ d.source_url }}" target="_blank" rel="noopener">afișajul RAT</a>{% if d.pdf %} · <a href="{{ d.pdf }}" target="_blank" rel="noopener">PDF</a>{% endif %}</p>
+    {% if not d.fresh %}<p class="rb-warn">Orarul acestei direcții nu a mai fost verificat de câteva zile: nu afișăm următoarele plecări. Verifică pe <a href="{{ d.source_url }}" target="_blank" rel="noopener">ratbv.ro</a>.</p>{% endif %}
+    {% if d.note %}<p class="rb-note">Notă RAT: {{ d.note }}</p>{% endif %}
+    <ol class="rb-route">
+      {% for s in d.stops %}
+      <li class="{{ 'end' if loop.first or loop.last }}"><span class="dot"></span>
+        <a href="{{ s.path }}">{{ s.name }}</a>
+        {% if s.terminal %}<span class="rb-next"><em>capăt de linie</em></span>{% else %}{{ nextlist(s) }}{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% for t in d.tables %}
+    <details style="margin-top: 12px;"{% if loop.first %} open{% endif %}>
+      <summary><b>Orarul complet din stația {{ d.first_stop }}, {{ t.label }}</b></summary>
+      <table class="rb-table">
+        {% for h, mins in t.rows %}<tr><th>{{ h }}</th><td>{{ mins|join(' ') }}</td></tr>{% endfor %}
+      </table>
+    </details>
+    {% endfor %}
+  </section>
+  {% endfor %}
+
+{% elif kind == 'stop' %}
+  <header class="rb-hero">
+    <p class="rb-kicker"><a href="{{ hub_path }}">Autobuze Brașov</a> · stația</p>
+    <h1>Stația {{ v.name }}</h1>
+    <p>{{ 'Linia' if v.codes|length == 1 else 'Liniile' }} {{ v.codes|join(', ') }}. Ordonate după următoarea plecare, acum ({{ v.day_label }}, ora {{ v.time }}).</p>
+  </header>
+  <section class="rb-block">
+    {% for r in v.rows %}
+    <div class="rb-row">
+      <div class="rb-row-head">
+        <a class="rb-badge" href="{{ r.path }}">{{ r.code }}</a>
+        <span class="to">spre <b>{{ r.to }}</b></span>
+        {% if r.fresh %}{{ nextlist(r) }}{% else %}<span class="rb-next"><em>orar neverificat recent</em></span>{% endif %}
+      </div>
+      {% if r.rows or r.tables %}
+      <details>
+        <summary>Orarul liniei {{ r.code }} în această stație</summary>
+        {% if r.rows %}<p class="rb-meta" style="margin: 8px 0 4px;">Azi, program {{ r.today_label }}</p>
+        <table class="rb-table">{% for h, mins in r.rows %}<tr><th>{{ h }}</th><td>{{ mins|join(' ') }}</td></tr>{% endfor %}</table>{% endif %}
+        {% for t in r.tables %}<p class="rb-meta" style="margin: 10px 0 4px;">{{ t.label|capitalize }}</p>
+        <table class="rb-table">{% for h, mins in t.rows %}<tr><th>{{ h }}</th><td>{{ mins|join(' ') }}</td></tr>{% endfor %}</table>{% endfor %}
+      </details>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% if v.ends %}<p class="rb-note" style="margin-top: 12px;">Capăt de linie pentru: {% for e in v.ends %}<a href="{{ e.path }}">{{ e.code }}</a>{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
+  </section>
+{% endif %}
+
+  <p class="rb-note">Sursa: afișajele oficiale <a href="{{ source_url }}" target="_blank" rel="noopener">RAT Brașov (ratbv.ro)</a>, citite automat; orele sunt cele de plecare din stație. Afișajele nu spun nimic despre sărbătorile legale: în aceste zile RAT poate circula după alt program, verifică anunțurile de pe ratbv.ro. Pentru autobuzul spre Poiana vezi și <a href="/iarna-brasov/autobuz-20-poiana-brasov">pagina liniei 20 din Iarna în Brașov</a>.</p>
+</section></div>
+{% endblock %}
