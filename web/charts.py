@@ -44,14 +44,33 @@ def month_label(ym):
     return f"{MONTHS_SHORT[int(ym[5:7]) - 1]} {ym[2:4]}"
 
 
-def monthly_bars(points, title, desc, width=640, height=220, unit=""):
-    """Bare verticale pe luni. points: [(„AAAA-LL”, valoare)], cronologic. Ultima lună e evidențiată."""
+def fill_months(points):
+    """Completează lunile lipsă dintre prima și ultima cu None (golul se vede, nu se ascunde)."""
+    have = dict(points)
+    if not have:
+        return []
+    y, m = (int(x) for x in min(have).split("-"))
+    out, end = [], max(have)
+    while f"{y}-{m:02d}" <= end:
+        key = f"{y}-{m:02d}"
+        out.append((key, have.get(key)))
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+    return out
+
+
+def monthly_bars(points, title, desc, width=640, height=220, unit="", keep_gaps=False):
+    """Bare verticale pe luni. points: [(„AAAA-LL”, valoare)], cronologic. Ultima lună e evidențiată.
+
+    keep_gaps=True: lunile fără date dintre prima și ultima primesc un loc gol marcat „n/d”.
+    """
     points = [(m, v) for m, v in points if v is not None]
     if not points:
         return Markup("")
+    if keep_gaps:
+        points = fill_months(points)
     left, right, top, bottom = 44, 8, 14, 30
     plot_w, plot_h = width - left - right, height - top - bottom
-    vmax = _nice_max(max(v for _, v in points))
+    vmax = _nice_max(max(v for _, v in points if v is not None))
     slot = plot_w / len(points)
     bar = max(4.0, slot * 0.68)
     out = [f'<svg class="kp-chart" viewBox="0 0 {width} {height}" role="img" aria-label="{escape(title)}">',
@@ -64,8 +83,13 @@ def monthly_bars(points, title, desc, width=640, height=220, unit=""):
         out.append(f'<text class="axis" x="{left - 6}" y="{y + 3:.1f}" text-anchor="end">{_num(int(round(val)))}</text>')
     every = 1 if len(points) <= 12 else 2
     for i, (m, v) in enumerate(points):
-        h = plot_h * v / vmax
         x = left + i * slot + (slot - bar) / 2
+        if v is None:
+            out.append(f'<text class="axis" x="{x + bar / 2:.1f}" y="{top + plot_h - 4:.1f}" text-anchor="middle">n/d</text>')
+            if (len(points) - 1 - i) % every == 0:
+                out.append(f'<text class="axis" x="{x + bar / 2:.1f}" y="{height - 10}" text-anchor="middle">{escape(month_label(m))}</text>')
+            continue
+        h = plot_h * v / vmax
         last = i == len(points) - 1
         out.append(f'<rect class="bar{" now" if last else ""}" x="{x:.1f}" y="{top + plot_h - h:.1f}" '
                    f'width="{bar:.1f}" height="{h:.1f}"><title>{escape(month_label(m))}: {_num(v)}{unit}</title></rect>')
