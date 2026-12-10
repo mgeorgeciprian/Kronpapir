@@ -160,6 +160,19 @@ def display_image(article: dict):
     return photo["url"] if photo else None
 
 
+def img_srcset(url, sizes: str = "100vw"):
+    """Atributele srcset + sizes pentru <img>, când poza are variante WebP mai mici; altfel nimic.
+
+    Folosire: <img src="{{ url }}"{{ url|img_srcset('(max-width: 768px) 100vw, 400px') }} ...>
+    """
+    from markupsafe import Markup, escape
+
+    ss = stock_photos.srcset(url or "")
+    if not ss:
+        return ""
+    return Markup(f' srcset="{escape(ss)}" sizes="{escape(sizes)}"')
+
+
 PLACEHOLDERS = {"cultura", "default", "economie", "local", "mediu", "national",
                 "politica", "sanatate", "social", "sport"}
 PLACEHOLDER_ALIASES = {"culture": "cultura", "international": "national", "evenimente": "local",

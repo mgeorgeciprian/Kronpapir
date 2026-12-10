@@ -89,3 +89,45 @@ class PresentationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- variante WebP pentru srcset ---
+
+def _jpg(path, w=1200, h=675):
+    from PIL import Image
+    Image.new("RGB", (w, h), (120, 140, 160)).save(path, "JPEG")
+
+
+def test_make_variants_and_srcset(tmp_path):
+    from editorial import stock_photos as sp
+    _jpg(tmp_path / "brasov-x.jpg")
+    out = tmp_path / "w"
+    written = sp.make_variants(foto_dir=tmp_path, out_dir=out)
+    assert sorted(p.name for p in written) == ["brasov-x-1200.webp", "brasov-x-480.webp", "brasov-x-800.webp"]
+    from PIL import Image
+    with Image.open(out / "brasov-x-480.webp") as im:
+        assert im.size == (480, 270)
+    # a doua rulare nu mai scrie nimic
+    assert sp.make_variants(foto_dir=tmp_path, out_dir=out) == []
+    ss = sp.srcset("/static/images/foto/brasov-x.jpg", variant_dir=out)
+    assert ss == ("/static/images/foto/w/brasov-x-480.webp 480w, "
+                  "/static/images/foto/w/brasov-x-800.webp 800w, "
+                  "/static/images/foto/w/brasov-x-1200.webp 1200w")
+
+
+def test_srcset_empty_without_all_variants(tmp_path):
+    from editorial import stock_photos as sp
+    (tmp_path / "a-480.webp").write_bytes(b"x")
+    assert sp.srcset("/static/images/foto/a.jpg", variant_dir=tmp_path) == ""
+    assert sp.srcset("", variant_dir=tmp_path) == ""
+    assert sp.srcset("/static/ilustratii/a.svg", variant_dir=tmp_path) == ""
+    assert sp.srcset("https://example.com/static/images/foto/a.jpg", variant_dir=tmp_path) == ""
+    assert sp.srcset("/static/images/foto/w/a-480.jpg", variant_dir=tmp_path) == ""
+
+
+def test_img_srcset_filter(monkeypatch):
+    from editorial import presentation as pres
+    monkeypatch.setattr(pres.stock_photos, "srcset", lambda url: "/v-480.webp 480w" if url else "")
+    out = pres.img_srcset("/static/images/foto/a.jpg", "(max-width: 768px) 100vw, 400px")
+    assert str(out) == ' srcset="/v-480.webp 480w" sizes="(max-width: 768px) 100vw, 400px"'
+    assert pres.img_srcset(None) == ""

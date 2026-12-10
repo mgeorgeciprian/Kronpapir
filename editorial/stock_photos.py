@@ -119,3 +119,59 @@ def needs_illustration(article):
     """Desenul AI nu mai e necesar când avem o poză ilustrativă pe subiect (poliție, pompieri...)."""
     kind, tag = topic(article)
     return not (kind == "topic" and tag in EMERGENCY_TOPICS)
+
+
+# --- Variante mici, în WebP, pentru srcset -------------------------------------------------
+# Pozele originale au 1200 px și 150–230 KB; pe mobil se afișează pe ~450 px. Variantele stau
+# în static/images/foto/w/<nume>-<lățime>.webp și se fac cu `python -m tools.foto_variante`
+# (o dată, după ce se adaugă o poză nouă). Fără variante, pagina folosește doar JPEG-ul.
+VARIANT_DIR = FOTO_DIR / "w"
+VARIANT_PREFIX = PUBLIC_PREFIX + "w/"
+VARIANT_WIDTHS = (480, 800, 1200)
+VARIANT_QUALITY = 72
+
+
+def variant_name(file_name, width):
+    return f"{Path(file_name).stem}-{width}.webp"
+
+
+def make_variants(foto_dir=FOTO_DIR, out_dir=None, widths=VARIANT_WIDTHS, force=False):
+    """Face variantele WebP lipsă (sau mai vechi decât originalul). Întoarce lista fișierelor scrise."""
+    from PIL import Image  # doar aici: site-ul nu are nevoie de Pillow ca să servească paginile
+
+    foto_dir = Path(foto_dir)
+    out_dir = Path(out_dir) if out_dir else foto_dir / "w"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    written = []
+    for src in sorted(foto_dir.glob("*.jpg")):
+        targets = [(w, out_dir / variant_name(src.name, w)) for w in widths]
+        todo = [(w, t) for w, t in targets
+                if force or not t.exists() or t.stat().st_mtime < src.stat().st_mtime]
+        if not todo:
+            continue
+        with Image.open(src) as im:
+            im = im.convert("RGB")
+            for w, target in todo:
+                img = im if w >= im.width else im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)
+                tmp = target.with_suffix(".tmp")
+                img.save(tmp, "WEBP", quality=VARIANT_QUALITY, method=6)
+                tmp.replace(target)
+                written.append(target)
+    return written
+
+
+def srcset(url, variant_dir=None):
+    """«…-480.webp 480w, …» pentru o poză din foto/, doar dacă toate variantele există; altfel ""."""
+    if not url or not url.startswith(PUBLIC_PREFIX) or not url.lower().endswith(".jpg"):
+        return ""
+    name = url[len(PUBLIC_PREFIX):]
+    if "/" in name:
+        return ""
+    vdir = Path(variant_dir) if variant_dir else VARIANT_DIR
+    parts = []
+    for w in VARIANT_WIDTHS:
+        vname = variant_name(name, w)
+        if not (vdir / vname).is_file():
+            return ""
+        parts.append(f"{VARIANT_PREFIX}{vname} {w}w")
+    return ", ".join(parts)
