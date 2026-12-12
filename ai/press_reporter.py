@@ -306,7 +306,7 @@ class ReporterAgent:
         self._last = 0.0
         self.client = Anthropic(api_key=api_key) if (Anthropic and api_key) else None
 
-    def _call(self, prompt: str, model: str, max_tokens: int = 4096) -> Optional[Dict[str, Any]]:
+    def _call(self, prompt: str, model: str, max_tokens: int = 16000) -> Optional[Dict[str, Any]]:
         if not self.client:
             logger.error("❌ Clientul Anthropic nu e disponibil (cheie sau modul lipsă).")
             return None
@@ -314,12 +314,18 @@ class ReporterAgent:
         if wait > 0:
             time.sleep(wait)
         self._last = time.time()
+        from ai.rewriter import _budget_ok, _record_cost
+        if not _budget_ok("jurnalist", model):  # același plafon lunar ca restul scrisului (config/agents.yaml)
+            return None
         try:
             msg = self.client.messages.create(
                 model=model, max_tokens=max_tokens,
                 messages=[{"role": "user", "content": prompt}],
             )
-            return _parse_json(msg.content[0].text)
+            _record_cost("jurnalist", model, msg)
+            # Sonnet/Opus 5.5 gândesc implicit: primul bloc poate fi gândirea, nu textul
+            text = next((b.text for b in msg.content if getattr(b, "type", "") == "text"), "")
+            return _parse_json(text)
         except Exception as e:
             logger.error(f"❌ Eroare API: {e}")
             return None
@@ -335,7 +341,7 @@ class ReporterAgent:
 
         check = self._call(CHECKER_PROMPT.format(
             doc_text=source_text, title=draft.get("title", ""), content=_plain(draft.get("content", ""))
-        ), self.checker_model, max_tokens=1024)
+        ), self.checker_model, max_tokens=8000)  # include și gândirea modelului
         if check is None:
             return ["verificarea nu a putut rula"]
         if not check.get("ok"):
