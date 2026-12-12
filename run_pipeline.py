@@ -40,6 +40,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from editorial.geo_scope import scope as geo_scope
+from utils.text import excerpt as make_excerpt
 from threading import Thread, Event
 from collections import defaultdict
 
@@ -639,7 +640,7 @@ def run_ai_processing():
                     'id': art_id,
                     'title': art_title,
                     'content': art.get('text') or art.get('content') or art.get('original_text', ''),
-                    'excerpt': (art.get('text') or art.get('content') or '')[:200],
+                    'excerpt': make_excerpt(art.get('text') or art.get('content') or ''),
                     'category': art_category,
                     'type': 'national' if art.get('category') == 'national' or art.get('source_category') == 'national' else 'local',
                     'source': art.get('source', ''),
@@ -821,7 +822,7 @@ def run_ai_processing_balanced():
                     'id': art_id,
                     'title': art_title,
                     'content': art.get('content') or art.get('text') or '',
-                    'excerpt': (art.get('content') or art.get('text') or '')[:200],
+                    'excerpt': make_excerpt(art.get('content') or art.get('text') or ''),
                     'category': art_category,
                     'type': 'national' if art.get('category') == 'national' else 'local',
                     'source': art.get('source', ''),

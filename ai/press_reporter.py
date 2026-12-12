@@ -29,6 +29,8 @@ import requests
 import yaml
 from bs4 import BeautifulSoup
 
+from utils.text import excerpt, fix_de
+
 try:
     import feedparser
 except ImportError:  # feedparser e folosit și de rss_scraper
@@ -52,7 +54,17 @@ MAX_AGE_DAYS = 5  # documentele mai vechi nu mai sunt știri (config: max_age_da
 
 ROMANIAN_RULES = """LIMBA ROMÂNĂ CORECTĂ:
 - Diacritice obligatorii (ă, â, î, ș, ț), acord subiect-predicat mereu corect
-- Virgulă înainte de "dar", "iar", "însă", "deși"; topică naturală, fără calcuri din engleză"""
+- Virgulă înainte de "dar", "iar", "însă", "deși"; topică naturală, fără calcuri din engleză
+- „de” după numeralele de la 20 în sus și după mii/milioane/miliarde: „25 de oameni”, „11,7 milioane de lei”, „11.705.000 de lei”; fără „de” la 1–19 și 101–119: „15 lei”, „101 lei”
+- Dativ după „potrivit”, „conform”, „datorită”: „potrivit Primăriei Municipiului Brașov”, NU „potrivit Primăria”
+- Funcția se acordă cu persoana: „purtătoarea de cuvânt”, „directoarea”, când e o femeie
+- Într-o relatare la condițional („ar fi aparținut”), păstrează condiționalul în toată fraza: „…și ar fi fost acceptată”
+- Adjectivul după două substantive coordonate stă la plural: „PUZ-ul și RLU-ul aferente”
+SCRIS DE OM, NU DE ROBOT:
+- Fără persoana I plural în știri („observăm”, „ne protejăm”); vorbești despre fapte, nu despre redacție
+- Ce lipsește din document spui cel mult o dată și doar dacă cititorul are nevoie de acel lucru (ex. când revine apa); nu încheia articolul cu „documentul nu precizează…”
+- Fără formule șablon: „Ce înseamnă pentru tine”, „Perspectivă de ansamblu”, „Rămâne de văzut”, „Pare că”, „încheie cu o idee simplă”, „Este important de menționat”. Subtitlurile spun concret ce urmează („Străzile afectate”, „Când încep lucrările”)
+- Nu pomeni titlul sau articolul sursei („Titlul articolului vorbește despre…”): spune faptele și atribuie-le („scrie Monitorul Expres”)"""
 
 WRITER_PROMPT = """Ești reporter la KronPapir.ro, publicație locală din Brașov.
 Primești un DOCUMENT OFICIAL publicat de {institution}. Scrie o știre ORIGINALĂ pe baza lui.
@@ -446,10 +458,10 @@ class ReporterAgent:
             slug = f"stire-{uuid.uuid4().hex[:8]}"
         article = {
             "id": str(uuid.uuid4()),
-            "title": draft["title"],
-            "seo_title": draft.get("seo_title") or draft["title"][:60],
-            "content": draft["content"],
-            "excerpt": _plain(draft.get("excerpt", ""))[:200],
+            "title": fix_de(draft["title"]),
+            "seo_title": fix_de(draft.get("seo_title") or draft["title"][:60]),
+            "content": fix_de(draft["content"]),
+            "excerpt": excerpt(fix_de(draft.get("excerpt") or draft["content"])),
             "meta_description": draft.get("meta_description", ""),
             "slug": slug,
             "keywords": draft.get("keywords", []),

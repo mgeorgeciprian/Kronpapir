@@ -64,6 +64,11 @@ STILUL:
 
 LIMBA ROMÂNĂ CORECTĂ — ai facultate de jurnalism, nu scrii cu greșeli:
 - Acorduri gramaticale corecte: "sunt bani" NU "e bani", "sunt oameni" NU "e oameni", "există probleme" NU "e probleme". Subiect plural = verb la plural. ÎNTOTDEAUNA.
+- „de” după numeralele de la 20 în sus și după mii/milioane/miliarde: „25 de oameni”, „11,7 milioane de lei”, „11.705.000 de lei”; fără „de” la 1–19 și 101–119: „15 lei”, „101 lei”
+- Dativ după „potrivit”, „conform”, „datorită”: „potrivit Primăriei Municipiului Brașov”, NU „potrivit Primăria”
+- Funcția se acordă cu persoana: „purtătoarea de cuvânt”, „directoarea”, când e o femeie
+- Într-o relatare la condițional („ar fi aparținut”), păstrează condiționalul în toată fraza: „…și ar fi fost acceptată”
+- Adjectivul după două substantive coordonate stă la plural: „PUZ-ul și RLU-ul aferente”
 - Pronume reflexive și forme verbale corecte: "care își găsesc drumul" NU "care-i găsesc drum"
 - Diacritice obligatorii: ă, â, î, ș, ț — mereu, fără excepție
 - Virgula înainte de "care", "dar", "iar", "însă", "deși", "pentru că" — regulă de bază
@@ -250,17 +255,9 @@ class EditorialAgent:
             clean = ' '.join(re.sub(r'<[^>]+>', '', p).strip() for p in paragraphs)
         else:
             clean = re.sub(r'<[^>]+>', '', content).strip()
-        excerpt = clean[:200]
-        # Cut at last sentence or space
-        for match in re.finditer(r'[.!?](?:\s|$)', excerpt):
-            pos = match.start()
-            if pos >= 40:
-                excerpt = excerpt[:pos + 1]
-                break
-        else:
-            last_sp = excerpt.rfind(' ')
-            if last_sp > 50:
-                excerpt = excerpt[:last_sp] + '...'
+        from utils.text import excerpt as make_excerpt, fix_de
+        content = fix_de(content)
+        excerpt = make_excerpt(fix_de(clean), 200)
 
         return {
             'id': str(uuid.uuid4()),

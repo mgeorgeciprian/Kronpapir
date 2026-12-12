@@ -133,7 +133,9 @@ class ArticleRewriter:
 
     @staticmethod
     def _truncate_at_sentence(text, max_len=200):
-        """Truncate text at the first complete sentence within max_len."""
+        """Truncate text at the first complete sentence within max_len (utils.text.excerpt: nu taie după „nr.”)."""
+        from utils.text import excerpt
+        return excerpt(text, max_len)
         import re as _re_trunc
         # Extract only <p> paragraph text, skip headings
         paragraphs = _re_trunc.findall(r'<p>(.*?)</p>', text, _re_trunc.DOTALL)
@@ -315,6 +317,16 @@ REGISTRU ȘI LIMBAJ — INTERZIS limbaj vulgar, obscen sau argou grosolan:
 
 LIMBA ROMÂNĂ CORECTĂ — Ești absolvent de jurnalism, nu scrii cu greșeli:
 - Acorduri gramaticale corecte: "sunt bani" NU "e bani", "sunt oameni" NU "e oameni", "există probleme" NU "e probleme". Subiect plural = verb la plural. ÎNTOTDEAUNA.
+- „de” după numeralele de la 20 în sus și după mii/milioane/miliarde: „25 de oameni”, „11,7 milioane de lei”, „11.705.000 de lei”; fără „de” la 1–19 și 101–119: „15 lei”, „101 lei”
+- Dativ după „potrivit”, „conform”, „datorită”: „potrivit Primăriei Municipiului Brașov”, NU „potrivit Primăria”
+- Funcția se acordă cu persoana: „purtătoarea de cuvânt”, „directoarea”, când e o femeie
+- Într-o relatare la condițional („ar fi aparținut”), păstrează condiționalul în toată fraza: „…și ar fi fost acceptată”
+- Adjectivul după două substantive coordonate stă la plural: „PUZ-ul și RLU-ul aferente”
+SCRIS DE OM, NU DE ROBOT:
+- Fără persoana I plural în știri („observăm”, „ne protejăm”); vorbești despre fapte, nu despre redacție
+- Ce lipsește din document spui cel mult o dată și doar dacă cititorul are nevoie de acel lucru (ex. când revine apa); nu încheia articolul cu „documentul nu precizează…”
+- Fără formule șablon: „Ce înseamnă pentru tine”, „Perspectivă de ansamblu”, „Rămâne de văzut”, „Pare că”, „încheie cu o idee simplă”, „Este important de menționat”. Subtitlurile spun concret ce urmează („Străzile afectate”, „Când încep lucrările”)
+- Nu pomeni titlul sau articolul sursei („Titlul articolului vorbește despre…”): spune faptele și atribuie-le („scrie Monitorul Expres”)
 - Pronume reflexive corecte: "care își găsesc drumul" NU "care-i gsesc drum"
 - Diacritice obligatorii: ă, â, î, ș, ț — mereu, fără excepție
 - Virgula înainte de "care", "dar", "iar", "însă", "deși", "pentru că" — regulă de bază
@@ -467,6 +479,11 @@ Returnează DOAR un obiect JSON valid (fără markdown, fără ```):
             excerpt = _re.sub(r'<[^>]+>', '', excerpt) if '<' in excerpt else excerpt
             excerpt = excerpt.replace('## ', '').replace('### ', '')
             rewritten['excerpt'] = self._truncate_at_sentence(excerpt, 200)
+            # „de” lipsă după numerale („11,7 milioane lei”): corectură sigură, deterministă
+            from utils.text import fix_de
+            for key in ('title', 'seo_title', 'content', 'excerpt', 'meta_description'):
+                if isinstance(rewritten.get(key), str):
+                    rewritten[key] = fix_de(rewritten[key])
 
             # Construiește articolul final cu SEO fields
             processed_article = {
@@ -591,6 +608,16 @@ STIL:
 
 LIMBA ROMÂNĂ CORECTĂ — ai facultate de jurnalism, nu scrii cu greșeli:
 - Acorduri gramaticale corecte: "sunt bani" NU "e bani", "sunt oameni" NU "e oameni", "există probleme" NU "e probleme". Subiect plural = verb la plural. ÎNTOTDEAUNA.
+- „de” după numeralele de la 20 în sus și după mii/milioane/miliarde: „25 de oameni”, „11,7 milioane de lei”, „11.705.000 de lei”; fără „de” la 1–19 și 101–119: „15 lei”, „101 lei”
+- Dativ după „potrivit”, „conform”, „datorită”: „potrivit Primăriei Municipiului Brașov”, NU „potrivit Primăria”
+- Funcția se acordă cu persoana: „purtătoarea de cuvânt”, „directoarea”, când e o femeie
+- Într-o relatare la condițional („ar fi aparținut”), păstrează condiționalul în toată fraza: „…și ar fi fost acceptată”
+- Adjectivul după două substantive coordonate stă la plural: „PUZ-ul și RLU-ul aferente”
+SCRIS DE OM, NU DE ROBOT:
+- Fără persoana I plural în știri („observăm”, „ne protejăm”); vorbești despre fapte, nu despre redacție
+- Ce lipsește din document spui cel mult o dată și doar dacă cititorul are nevoie de acel lucru (ex. când revine apa); nu încheia articolul cu „documentul nu precizează…”
+- Fără formule șablon: „Ce înseamnă pentru tine”, „Perspectivă de ansamblu”, „Rămâne de văzut”, „Pare că”, „încheie cu o idee simplă”, „Este important de menționat”. Subtitlurile spun concret ce urmează („Străzile afectate”, „Când încep lucrările”)
+- Nu pomeni titlul sau articolul sursei („Titlul articolului vorbește despre…”): spune faptele și atribuie-le („scrie Monitorul Expres”)
 - Pronume reflexive și forme verbale corecte: "care își găsesc drumul" NU "care-i găsesc drum"
 - Diacritice obligatorii: ă, â, î, ș, ț — mereu, fără excepție
 - Virgula înainte de "care", "dar", "iar", "însă", "deși", "pentru că" — regulă de bază
