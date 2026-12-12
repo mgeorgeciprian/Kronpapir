@@ -182,6 +182,14 @@ header {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
 }
 
+/* Doar antetul site-ului (fără clasă, din base.html) stă lipit sus; antetele din pagini (.rb-hero, .iarna-hero…) curg cu textul */
+header[class] {
+  position: static;
+  z-index: auto;
+  box-shadow: none;
+  border-bottom: 0;
+}
+
 @media (prefers-color-scheme: dark) {
   header {
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);

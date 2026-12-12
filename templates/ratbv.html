@@ -2,6 +2,7 @@
 {% block title %}{{ meta.title }} | KronPapir{% endblock %}
 {% block meta_description %}<meta name="description" content="{{ meta.description }}">{% endblock %}
 {% block canonical %}<link rel="canonical" href="{{ canonical }}">{% endblock %}
+{% block robots %}{% if noindex %}<meta name="robots" content="noindex, follow">{% else %}{{ super() }}{% endif %}{% endblock %}
 {% block json_ld %}{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>{% endfor %}{% endblock %}
 {% block extra_css %}
 <style>
@@ -54,10 +55,96 @@
   .rb-row summary { cursor: pointer; color: var(--primary); font-size: .88rem; }
   .rb-note { font-size: .88rem; color: var(--text-secondary); max-width: 75ch; }
   @media (max-width: 600px) { .rb-route li { grid-template-columns: 14px 1fr; } .rb-route .rb-next { grid-column: 2; justify-content: flex-start; } }
+
+  /* --- animație: autobuzele pe traseu, după orar --- */
+  .rb-live { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 6px 12px; border-radius: 999px;
+    background: rgba(255,255,255,.12); font-size: .9rem; color: #fff; }
+  .rb-pulse { width: 9px; height: 9px; border-radius: 50%; background: #7CFFB2; box-shadow: 0 0 0 0 rgba(124,255,178,.7); animation: rb-pulse 1.8s infinite; }
+  @keyframes rb-pulse { 0% { box-shadow: 0 0 0 0 rgba(124,255,178,.7); } 70% { box-shadow: 0 0 0 10px rgba(124,255,178,0); } 100% { box-shadow: 0 0 0 0 rgba(124,255,178,0); } }
+  .rb-route.anim { position: relative; }
+  .rb-route.anim::before { content: ""; position: absolute; left: 8px; top: 14px; bottom: 14px; width: 3px; border-radius: 2px;
+    background: repeating-linear-gradient(to bottom, var(--primary) 0 8px, transparent 8px 14px); opacity: .35; }
+  .rb-route.anim .dot { position: relative; z-index: 1; }
+  .rb-bus { position: absolute; left: -3px; top: 0; z-index: 2; width: 25px; height: 25px; border-radius: 7px; display: grid; place-items: center;
+    background: var(--primary); color: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.3); transition: transform 1s linear, opacity .6s; will-change: transform; }
+  .rb-bus svg { width: 16px; height: 16px; }
+  .rb-bus.metropolitane { background: #1d5d8a; } .rb-bus.aeroport { background: #7a3e8e; }
+  .rb-bus.new { opacity: 0; }
+  .rb-bus::after { content: ""; position: absolute; inset: -4px; border-radius: 10px; border: 2px solid var(--primary); opacity: 0; animation: rb-ring 2.4s infinite; }
+  @keyframes rb-ring { 0% { opacity: .6; transform: scale(.8); } 100% { opacity: 0; transform: scale(1.4); } }
+  .rb-route li.here .dot { background: var(--primary); transform: scale(1.25); transition: transform .3s; }
+  .rb-next span.soon { animation: rb-blink 1.2s ease-in-out infinite; }
+  @keyframes rb-blink { 50% { opacity: .45; } }
+  .rb-legend { font-size: .82rem; color: var(--text-secondary); margin: -4px 0 10px; display: flex; align-items: center; gap: 6px; }
+  .rb-legend .rb-bus { position: static; width: 20px; height: 20px; transition: none; } .rb-legend .rb-bus::after { display: none; }
+  .rb-row.moved { animation: rb-flash 1.2s ease-out; }
+  @keyframes rb-flash { from { background: #eef6f0; } to { background: transparent; } }
+  /* capul paginii principale: autobuzul care trece pe sub Tâmpa */
+  .rb-scene { position: relative; height: 92px; margin: 14px -24px -22px; overflow: hidden; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+  .rb-scene svg.mnt { position: absolute; bottom: 0; left: 0; width: 100%; height: 92px; }
+  .rb-scene .road { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; background: #14261d; }
+  .rb-scene .road::after { content: ""; position: absolute; left: 0; right: 0; top: 8px; height: 2px;
+    background: repeating-linear-gradient(90deg, #cfe6d6 0 18px, transparent 18px 40px); opacity: .5; animation: rb-road 1.6s linear infinite; }
+  @keyframes rb-road { to { background-position: -40px 0; } }
+  .rb-scene .bus { position: absolute; bottom: 9px; left: -120px; width: 96px; animation: rb-drive 14s linear infinite; }
+  .rb-scene .bus.b2 { animation-delay: -7s; width: 80px; }
+  @keyframes rb-drive { to { transform: translateX(calc(100vw + 260px)); } }
+  .rb-scene .bus .wheel { animation: rb-spin .6s linear infinite; transform-box: fill-box; transform-origin: center; }
+  @keyframes rb-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    .rb-bus, .rb-scene .bus, .rb-scene .road::after, .rb-pulse, .rb-bus::after, .rb-next span.soon, .rb-scene .bus .wheel, .rb-row.moved { animation: none !important; transition: none !important; }
+    .rb-scene .bus { left: 12%; } .rb-scene .bus.b2 { left: 62%; }
+  }
+
+  /* --- căutarea de traseu --- */
+  .rb-plan { margin-top: 14px; display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 8px; align-items: end; }
+  .rb-plan label { display: block; font-size: .78rem; letter-spacing: .05em; text-transform: uppercase; color: #cfe6d6; margin-bottom: 4px; }
+  .rb-plan input { width: 100%; padding: 11px 12px; border-radius: var(--radius-lg); border: 0; font-size: 1rem; }
+  .rb-plan .swap { height: 44px; width: 44px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); background: transparent; color: #fff; font-size: 1.1rem; cursor: pointer; transition: transform .35s; }
+  .rb-plan .swap:hover { transform: rotate(180deg); }
+  .rb-plan button[type=submit] { height: 44px; padding: 0 18px; border-radius: var(--radius-lg); border: 0; background: #e8b23a; color: #1a2f24; font-weight: 700; font-size: 1rem; cursor: pointer; }
+  .rb-plan .gps { background: none; border: 0; color: #cfe6d6; font-size: .82rem; padding: 4px 0 0; cursor: pointer; text-decoration: underline; }
+  .rb-plan-title { font-size: .95rem; margin: 16px 0 0; color: #fff; font-weight: 700; }
+  @media (max-width: 700px) { .rb-plan { grid-template-columns: 1fr auto; } .rb-plan .f-la { grid-column: 1; } .rb-plan button[type=submit] { grid-column: 1 / -1; } .rb-plan .swap { grid-row: 1 / span 2; grid-column: 2; align-self: center; } }
+  .rb-opt { opacity: 0; transform: translateY(14px); animation: rb-in .5s ease forwards; }
+  .rb-opt:nth-child(2) { animation-delay: .12s; } .rb-opt:nth-child(3) { animation-delay: .24s; } .rb-opt:nth-child(4) { animation-delay: .36s; }
+  @keyframes rb-in { to { opacity: 1; transform: none; } }
+  .rb-opt-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .rb-opt-head .big { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .rb-opt-head .meta { color: var(--text-secondary); font-size: .9rem; }
+  .rb-opt.best { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(45,90,61,.15); }
+  .rb-tag { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; background: var(--primary); color: #fff; padding: 2px 8px; border-radius: 999px; margin-right: 6px; }
+  .rb-steps { list-style: none; margin: 0; padding: 0 0 0 4px; position: relative; }
+  .rb-steps li { position: relative; padding: 6px 0 10px 30px; }
+  .rb-steps li::before { content: ""; position: absolute; left: 9px; top: 22px; bottom: -6px; width: 3px; background: var(--border); }
+  .rb-steps li:last-child::before { display: none; }
+  .rb-steps li.bus::before { background: var(--primary); }
+  .rb-steps .ic { position: absolute; left: 0; top: 6px; width: 21px; height: 21px; border-radius: 50%; display: grid; place-items: center; font-size: .75rem; background: var(--surface); border: 2px solid var(--border); }
+  .rb-steps li.bus .ic { background: var(--primary); border-color: var(--primary); color: #fff; border-radius: 6px; }
+  .rb-steps li.bus .ic svg { width: 14px; height: 14px; }
+  .rb-steps li.end .ic { background: #e8b23a; border-color: #e8b23a; }
+  .rb-steps .t { font-variant-numeric: tabular-nums; font-weight: 700; margin-right: 6px; }
+  .rb-steps small { display: block; color: var(--text-secondary); }
+  .rb-countdown { font-size: .85rem; color: var(--primary); font-weight: 600; }
+  .rb-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .rb-sug a { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; color: inherit; font-size: .88rem; background: var(--surface); }
+  @media (prefers-reduced-motion: reduce) { .rb-opt { animation: none; opacity: 1; transform: none; } .rb-plan .swap { transition: none; } }
 </style>
 {% endblock %}
 {% block content %}
 <div class="main-container" style="display:block"><section class="section" style="max-width: 980px">
+
+{% macro planform(de='', la='', ora='') %}
+  <p class="rb-plan-title">Cu ce autobuz ajung?</p>
+  <form class="rb-plan" action="{{ plan_path }}" method="get" role="search">
+    <div class="f-de"><label for="rb-de">De la</label><input id="rb-de" name="de" value="{{ de }}" list="rb-places" placeholder="ex. Gara, Livada Poștei, Strada Zizinului" autocomplete="off" required>
+      <button type="button" class="gps" id="rb-gps"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true" style="vertical-align:-2px"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg> Folosește locația mea</button></div>
+    <button type="button" class="swap" id="rb-swap" aria-label="Inversează plecarea și destinația">⇅</button>
+    <div class="f-la"><label for="rb-la">Până la</label><input id="rb-la" name="la" value="{{ la }}" list="rb-places" placeholder="ex. Strada Lungă, Coresi, Aeroport" autocomplete="off" required>{% if ora %}<input type="hidden" name="ora" value="{{ ora }}">{% endif %}</div>
+    <button type="submit">Caută</button>
+  </form>
+  <datalist id="rb-places"></datalist>
+{% endmacro %}
 
 {% macro nextlist(r) %}
   {% if r.next %}<span class="rb-next">{% for n in r.next %}<span class="{{ 'first' if loop.first }}" title="în {{ n.in_min }} min">{{ n.time }}</span>{% endfor %}{% if r.next[0].in_min < 60 %}<em>în {{ r.next[0].in_min }} min</em>{% endif %}</span>
@@ -70,6 +157,14 @@
     <h1>Autobuze Brașov: orarul tuturor liniilor</h1>
     <p>{{ v.n_lines }} de linii RAT, urbane și metropolitane, cu orele din fiecare stație și următoarele plecări de acum. Datele vin din afișajele oficiale ratbv.ro{% if v.updated %}, verificate pe {{ v.updated }}{% endif %}.</p>
     <input class="rb-search" type="search" id="rb-q" placeholder="Caută linia sau stația (ex. 5, Livada Poștei)" aria-label="Caută linia sau stația">
+    {{ planform() }}
+    {% if v.running %}<p class="rb-live"><span class="rb-pulse"></span> Acum circulă cam {{ v.running }} de autobuze RAT, după orar</p>{% endif %}
+    <div class="rb-scene" aria-hidden="true">
+      <svg class="mnt" viewBox="0 0 1000 92" preserveAspectRatio="none"><path d="M0 92 L0 60 C80 52 140 30 210 34 C260 37 300 8 360 6 C420 4 470 40 540 46 C610 52 650 30 720 34 C800 38 860 58 1000 50 L1000 92 Z" fill="#163a28" opacity=".85"/><path d="M0 92 L0 74 C120 66 200 72 300 64 C420 56 520 74 640 68 C760 62 880 74 1000 70 L1000 92 Z" fill="#12301f"/></svg>
+      <div class="road"></div>
+      <svg class="bus" viewBox="0 0 96 40"><rect x="2" y="4" width="90" height="26" rx="6" fill="#e8b23a"/><rect x="8" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="26" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="44" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="62" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="80" y="9" width="10" height="16" rx="2" fill="#cfe6f5"/><g class="wheel"><circle cx="22" cy="31" r="6" fill="#222"/><circle cx="22" cy="31" r="2" fill="#999"/></g><g class="wheel"><circle cx="74" cy="31" r="6" fill="#222"/><circle cx="74" cy="31" r="2" fill="#999"/></g></svg>
+      <svg class="bus b2" viewBox="0 0 96 40"><rect x="2" y="4" width="90" height="26" rx="6" fill="#4b9a6a"/><rect x="8" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="26" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="44" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="62" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="80" y="9" width="10" height="16" rx="2" fill="#cfe6f5"/><g class="wheel"><circle cx="22" cy="31" r="6" fill="#222"/><circle cx="22" cy="31" r="2" fill="#999"/></g><g class="wheel"><circle cx="74" cy="31" r="6" fill="#222"/><circle cx="74" cy="31" r="2" fill="#999"/></g></svg>
+    </div>
   </header>
   {% for g in v.groups %}
   <section class="rb-block rb-filter">
@@ -106,6 +201,7 @@
     <p class="rb-kicker"><a href="{{ hub_path }}">Autobuze Brașov</a> · linia {{ v.code }}</p>
     <h1><span class="rb-badge {{ v.group }}">{{ v.code }}</span> {{ v.name }}</h1>
     <p>Toate stațiile, în ordine, cu următoarele plecări de acum ({{ v.day_label }}). Apasă pe o stație pentru orarul ei complet și pentru celelalte linii care opresc acolo.</p>
+    <p class="rb-live" id="rb-live" hidden><span class="rb-pulse"></span> <span></span></p>
   </header>
   {% if v.directions|length > 1 %}
   <nav class="rb-tabs">{% for d in v.directions %}<a href="#{{ d.key }}">Spre {{ d.to }}</a>{% endfor %}</nav>
@@ -116,9 +212,11 @@
     <p class="rb-meta">De la {{ d.from }}{% if d.valid_from %} · orar valabil din {{ d.valid_from }}{% endif %}{% if d.today_kind %} · azi: program {{ d.today_kind }}{% endif %} · <a href="{{ d.source_url }}" target="_blank" rel="noopener">afișajul RAT</a>{% if d.pdf %} · <a href="{{ d.pdf }}" target="_blank" rel="noopener">PDF</a>{% endif %}</p>
     {% if not d.fresh %}<p class="rb-warn">Orarul acestei direcții nu a mai fost verificat de câteva zile: nu afișăm următoarele plecări. Verifică pe <a href="{{ d.source_url }}" target="_blank" rel="noopener">ratbv.ro</a>.</p>{% endif %}
     {% if d.note %}<p class="rb-note">Notă RAT: {{ d.note }}</p>{% endif %}
-    <ol class="rb-route">
+    {% if d.trips %}<p class="rb-legend"><span class="rb-bus {{ v.group }}"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 16c0 .88.39 1.67 1 2.22V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM18 11H6V6h12v5z"/></svg></span> poziția estimată a autobuzelor, calculată din orar (nu e GPS)</p>
+    <script type="application/json" class="rb-trips" data-dir="{{ d.key }}">{{ d.trips|tojson }}</script>{% endif %}
+    <ol class="rb-route{{ ' anim' if d.trips }}" data-dir="{{ d.key }}" data-group="{{ v.group }}" data-to="{{ d.to }}">
       {% for s in d.stops %}
-      <li class="{{ 'end' if loop.first or loop.last }}"><span class="dot"></span>
+      <li class="{{ 'end' if loop.first or loop.last }}" data-i="{{ loop.index0 }}"><span class="dot"></span>
         <a href="{{ s.path }}">{{ s.name }}</a>
         {% if s.terminal %}<span class="rb-next"><em>capăt de linie</em></span>{% else %}{{ nextlist(s) }}{% endif %}
       </li>
@@ -135,19 +233,90 @@
   </section>
   {% endfor %}
 
+
+  <template id="rb-bus-tpl"><span class="rb-bus new" role="img"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 16c0 .88.39 1.67 1 2.22V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM18 11H6V6h12v5z"/></svg></span></template>
+  <script>
+  (function () {
+    var fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+    function nowMin() { var p = {}; fmt.formatToParts(new Date()).forEach(function (x) { p[x.type] = +x.value; }); return p.hour * 60 + p.minute + p.second / 60; }
+    function hm(m) { m = Math.round(m) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+    var tpl = document.getElementById('rb-bus-tpl'), routes = [];
+    document.querySelectorAll('script.rb-trips').forEach(function (sc) {
+      var dir = sc.getAttribute('data-dir'), ol = document.querySelector('ol.rb-route[data-dir="' + dir + '"]');
+      if (!ol) return;
+      routes.push({ trips: JSON.parse(sc.textContent), ol: ol, lis: ol.querySelectorAll('li'), buses: {}, ys: [] });
+    });
+    if (!routes.length) return;
+    function measure() {
+      routes.forEach(function (r) {
+        var top = r.ol.getBoundingClientRect().top;
+        r.ys = Array.prototype.map.call(r.lis, function (li) { var d = li.querySelector('.dot').getBoundingClientRect(); return d.top - top + d.height / 2; });
+      });
+    }
+    function chips(r, m) {
+      // următoarele 3 plecări din fiecare stație, recalculate în pagină, ca să nu rămână vechi
+      r.lis.forEach(function (li, k) {
+        var box = li.querySelector('.rb-next'); if (!box || li.classList.contains('last-stop') || k === r.lis.length - 1) return;
+        var next = r.trips.map(function (t) { return t[k]; }).filter(function (x) { return x > m; }).slice(0, 3);
+        if (!next.length) return;
+        var html = next.map(function (x, i) { var mins = Math.ceil(x - m); return '<span class="' + (i ? '' : 'first') + (i === 0 && mins <= 2 ? ' soon' : '') + '" title="în ' + mins + ' min">' + hm(x) + '</span>'; }).join('');
+        var first = Math.ceil(next[0] - m);
+        if (first < 60) html += '<em>' + (first <= 1 ? 'acum' : 'în ' + first + ' min') + '</em>';
+        box.innerHTML = html;
+      });
+    }
+    function tick() {
+      var m = nowMin(), total = 0;
+      routes.forEach(function (r) {
+        var seen = {};
+        r.lis.forEach(function (li) { li.classList.remove('here'); });
+        r.trips.forEach(function (t, i) {
+          if (!(t[0] <= m && m < t[t.length - 1])) return;
+          var k = 0; while (k < t.length - 1 && t[k + 1] <= m) k++;
+          var f = t[k + 1] > t[k] ? (m - t[k]) / (t[k + 1] - t[k]) : 0;
+          var y = r.ys[k] + (r.ys[k + 1] - r.ys[k]) * f;
+          var b = r.buses[i];
+          if (!b) {
+            b = tpl.content.firstElementChild.cloneNode(true);
+            b.classList.add(r.ol.getAttribute('data-group'));
+            r.ol.appendChild(b); r.buses[i] = b;
+            b.style.transform = 'translateY(' + (y - 12.5) + 'px)';
+            requestAnimationFrame(function () { b.classList.remove('new'); });
+          }
+          b.style.transform = 'translateY(' + (y - 12.5) + 'px)';
+          var nextStop = r.lis[k + 1].querySelector('a').textContent;
+          b.setAttribute('aria-label', 'Cursa de la ' + hm(t[0]) + ', ajunge în ' + nextStop + ' la ' + hm(t[k + 1]));
+          b.title = b.getAttribute('aria-label');
+          if (f < 0.15) r.lis[k].classList.add('here');
+          seen[i] = 1; total++;
+        });
+        Object.keys(r.buses).forEach(function (i) { if (!seen[i]) { var b = r.buses[i]; b.classList.add('new'); setTimeout(function () { b.remove(); }, 700); delete r.buses[i]; } });
+      });
+      var live = document.getElementById('rb-live');
+      if (live) { live.hidden = false; live.lastElementChild.textContent = total ? (total === 1 ? 'Un autobuz pe traseu acum, după orar' : total + ' autobuze pe traseu acum, după orar') : 'Niciun autobuz pe traseu acum, după orar'; }
+      return m;
+    }
+    measure(); var m = tick(); routes.forEach(function (r) { chips(r, m); });
+    setInterval(tick, 1000);
+    setInterval(function () { var m = nowMin(); routes.forEach(function (r) { chips(r, m); }); }, 20000);
+    window.addEventListener('resize', function () { measure(); tick(); });
+  })();
+  </script>
+
 {% elif kind == 'stop' %}
   <header class="rb-hero">
     <p class="rb-kicker"><a href="{{ hub_path }}">Autobuze Brașov</a> · stația</p>
     <h1>Stația {{ v.name }}</h1>
     <p>{{ 'Linia' if v.codes|length == 1 else 'Liniile' }} {{ v.codes|join(', ') }}. Ordonate după următoarea plecare, acum ({{ v.day_label }}, ora {{ v.time }}).</p>
   </header>
-  <section class="rb-block">
+  <section class="rb-block rb-board">
+    <p class="rb-live" style="background:#1f4a33;margin:0 0 10px"><span class="rb-pulse"></span> Tabela se actualizează singură</p>
     {% for r in v.rows %}
-    <div class="rb-row">
+    <div class="rb-row" data-min="{{ r.today_min|tojson }}" data-code="{{ r.code }}">
       <div class="rb-row-head">
         <a class="rb-badge" href="{{ r.path }}">{{ r.code }}</a>
         <span class="to">spre <b>{{ r.to }}</b></span>
-        {% if r.fresh %}{{ nextlist(r) }}{% else %}<span class="rb-next"><em>orar neverificat recent</em></span>{% endif %}
+        {% if r.fresh %}<span class="rb-live-next">{{ nextlist(r) }}</span>{% else %}<span class="rb-next"><em>orar neverificat recent</em></span>{% endif %}
       </div>
       {% if r.rows or r.tables %}
       <details>
@@ -162,6 +331,125 @@
     {% endfor %}
     {% if v.ends %}<p class="rb-note" style="margin-top: 12px;">Capăt de linie pentru: {% for e in v.ends %}<a href="{{ e.path }}">{{ e.code }}</a>{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
   </section>
+{% elif kind == 'plan' %}
+  <header class="rb-hero">
+    <p class="rb-kicker"><a href="{{ hub_path }}">Autobuze Brașov</a> · traseu</p>
+    <h1>{% if v.src and v.dst %}De la {{ v.src.label or v.src.name }} la {{ v.dst.label or v.dst.name }}{% else %}Cu ce autobuz ajung?{% endif %}</h1>
+    <p>Scrie de unde pleci și unde vrei să ajungi: o stație, o stradă sau un reper („Gara”, „Aeroport”). Căutăm autobuzele directe și pe cele cu o schimbare, după orarul de azi ({{ v.day_label }}).</p>
+    {{ planform(v.de, v.la, v.ora) }}
+  </header>
+  {% if v.de and v.la %}
+    {% if not v.has_geo %}<p class="rb-warn">Căutarea pe străzi nu e disponibilă acum. Încearcă din nou mai târziu sau caută linia după stație pe <a href="{{ hub_path }}">pagina autobuzelor</a>.</p>{% endif %}
+    {% for which, sug, txt in [('de', v.sug_de, v.de), ('la', v.sug_la, v.la)] %}
+      {% if (which == 'de' and not v.src) or (which == 'la' and not v.dst) %}
+      <section class="rb-block"><b>Nu am găsit exact „{{ txt }}”.</b>{% if sug %} Te referi la:
+        <div class="rb-sug">{% for n in sug %}<a href="{{ plan_path }}?de={{ (n if which == 'de' else v.de)|urlencode }}&amp;la={{ (n if which == 'la' else v.la)|urlencode }}">{{ n }}</a>{% endfor %}</div>
+        {% else %} Scrie numele unei stații RAT sau al unei străzi din Brașov.{% endif %}</section>
+      {% endif %}
+    {% endfor %}
+    {% if v.src and v.dst %}
+      {% if v.dst.other_places or v.src.other_places %}<p class="rb-note">Mai există o stradă cu același nume în altă localitate din zona metropolitană; am ales-o pe cea din Brașov.</p>{% endif %}
+      {% if v.options %}
+      <div class="rb-opts">
+      {% for o in v.options %}
+      <section class="rb-block rb-opt{{ ' best' if loop.first }}" data-start="{{ o.start }}">
+        <div class="rb-opt-head">
+          <span>{% if loop.first %}<span class="rb-tag">Cea mai rapidă</span>{% endif %}<span class="big">{{ o.start_hm }} → {{ o.arrive_hm }}</span></span>
+          <span class="meta">{{ o.total }} min · {{ 'direct' if o.changes == 0 else 'o schimbare' }}{% if o.walk0 + o.walk1 + (o.walk_change or 0) %} · {{ o.walk0 + o.walk1 + (o.walk_change or 0) }} min pe jos{% endif %}</span>
+        </div>
+        <ol class="rb-steps">
+          {% if o.walk0 %}<li><span class="ic"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg></span><span class="t">{{ o.start_hm }}</span> Pleacă pe jos până la stația <b>{{ o.legs[0].board }}</b><small>cam {{ o.walk0 }} min</small></li>{% endif %}
+          {% for leg in o.legs %}
+          {% if not loop.first and o.walk_change %}<li><span class="ic"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg></span>Mergi pe jos până la stația <b>{{ leg.board }}</b><small>cam {{ o.walk_change }} min</small></li>{% endif %}
+          <li class="bus"><span class="ic"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 16c0 .88.39 1.67 1 2.22V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM18 11H6V6h12v5z"/></svg></span><span class="t">{{ leg.dep_hm }}</span> Urcă în <a class="rb-badge {{ leg.group }}" href="{{ leg.path }}">{{ leg.code }}</a> spre {{ leg.to }}, din stația <b>{{ leg.board }}</b>
+            {% if loop.first %}<span class="rb-countdown" data-dep="{{ leg.dep }}"></span>{% endif %}
+            <small>{{ leg.n }} {{ 'stație' if leg.n == 1 else 'stații' }}, {{ leg.ride }} min · coboară la <b>{{ leg.alight }}</b> la {{ leg.arr_hm }}</small></li>
+          {% endfor %}
+          {% if o.walk1 %}<li><span class="ic"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg></span>Mergi pe jos până la {{ v.dst.label if v.dst.kind == 'street' else 'destinație' }}<small>cam {{ o.walk1 }} min</small></li>{% endif %}
+          <li class="end"><span class="ic"></span><span class="t">{{ o.arrive_hm }}</span> Ajungi la <b>{{ v.dst.label or v.dst.name }}</b></li>
+        </ol>
+      </section>
+      {% endfor %}
+      </div>
+      <p class="rb-note">Orele sunt din orarul RAT de azi, nu din GPS: autobuzele pot întârzia. Timpul de mers pe jos e estimat din distanță, iar pentru o stradă îl socotim până la cel mai apropiat punct al ei. Pozițiile stațiilor și străzile: © contribuitorii <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL).</p>
+      {% else %}
+      <section class="rb-block"><b>Nu am găsit un autobuz{% if v.start_hm %} după ora {{ v.start_hm }}{% endif %}</b> de lângă {{ v.src.name }} până lângă {{ v.dst.name }}, nici direct, nici cu o schimbare. Poate e prea târziu pentru azi sau locurile sunt prea departe de o stație (căutăm stațiile pe o rază de cam 10 minute de mers pe jos).</section>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+{% endif %}
+{% if kind in ('hub', 'plan') %}
+<script>
+(function () {
+  var de = document.getElementById('rb-de'), la = document.getElementById('rb-la'), dl = document.getElementById('rb-places');
+  if (!de || !la) return;
+  var loaded = false;
+  function load() {
+    if (loaded) return; loaded = true;
+    fetch('{{ hub_path }}/locuri.json').then(function (r) { return r.json(); }).then(function (list) {
+      var frag = document.createDocumentFragment();
+      ['Gara', 'Aeroport', 'Centru'].concat(list.map(function (x) { return x.n; })).forEach(function (n) { var o = document.createElement('option'); o.value = n; frag.appendChild(o); });
+      dl.appendChild(frag);
+    }).catch(function () {});
+  }
+  de.addEventListener('focus', load); la.addEventListener('focus', load);
+  document.getElementById('rb-swap').addEventListener('click', function () { var t = de.value; de.value = la.value; la.value = t; });
+  var gps = document.getElementById('rb-gps');
+  if (!navigator.geolocation) { gps.hidden = true; }
+  gps.addEventListener('click', function () {
+    gps.textContent = 'Caut locația…';
+    navigator.geolocation.getCurrentPosition(function (p) {
+      // rotunjit la ~100 m: nu avem nevoie de mai mult și nu păstrăm locația
+      de.value = '@' + p.coords.latitude.toFixed(3) + ',' + p.coords.longitude.toFixed(3);
+      gps.textContent = 'Locația ta (aproximativ)';
+      if (la.value) de.form.submit(); else la.focus();
+    }, function () { gps.textContent = 'Locația nu e disponibilă'; }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
+  });
+  // „pleacă în X min” la prima variantă, care se actualizează singur
+  var fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  function nowMin() { var p = {}; fmt.formatToParts(new Date()).forEach(function (x) { p[x.type] = +x.value; }); return p.hour * 60 + p.minute + p.second / 60; }
+  var cds = document.querySelectorAll('.rb-countdown');
+  function tick() {
+    var m = nowMin();
+    cds.forEach(function (el) { var d = Math.ceil(+el.dataset.dep - m); el.textContent = d > 90 ? '' : d > 1 ? '· pleacă în ' + d + ' min' : d >= 0 ? '· pleacă acum' : '· a plecat'; });
+  }
+  if (cds.length) { tick(); setInterval(tick, 15000); }
+})();
+</script>{% endif %}
+{% if kind == 'stop' %}
+  <script>
+  (function () {
+    var fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+    function nowMin() { var p = {}; fmt.formatToParts(new Date()).forEach(function (x) { p[x.type] = +x.value; }); return p.hour * 60 + p.minute + p.second / 60; }
+    function hm(m) { m = Math.round(m) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); }
+    var box = document.querySelector('.rb-board'); if (!box) return;
+    var rows = Array.prototype.slice.call(box.querySelectorAll('.rb-row'));
+    function update() {
+      var m = nowMin(), before = {};
+      rows.forEach(function (row) { before[row.dataset.code + row.querySelector('.to').textContent] = row.getBoundingClientRect().top; });
+      rows.forEach(function (row) {
+        var mins = JSON.parse(row.dataset.min || '[]'), slot = row.querySelector('.rb-live-next');
+        var next = mins.filter(function (x) { return x > m; }).slice(0, 3);
+        row._first = next.length ? next[0] - m : 1e6;
+        if (!slot || !next.length) return;
+        var first = Math.ceil(next[0] - m);
+        slot.innerHTML = '<span class="rb-next">' + next.map(function (x, i) { return '<span class="' + (i ? '' : 'first') + (i === 0 && first <= 2 ? ' soon' : '') + '">' + hm(x) + '</span>'; }).join('') +
+          (first < 60 ? '<em>' + (first <= 1 ? 'acum' : 'în ' + first + ' min') + '</em>' : '') + '</span>';
+      });
+      rows.sort(function (a, b) { return a._first - b._first; });
+      rows.forEach(function (row) { box.appendChild(row); });
+      // FLIP: rândurile alunecă la noul loc
+      rows.forEach(function (row) {
+        var key = row.dataset.code + row.querySelector('.to').textContent, dy = before[key] - row.getBoundingClientRect().top;
+        if (!dy || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        row.style.transition = 'none'; row.style.transform = 'translateY(' + dy + 'px)';
+        requestAnimationFrame(function () { requestAnimationFrame(function () { row.style.transition = 'transform .6s ease'; row.style.transform = ''; row.classList.add('moved'); setTimeout(function () { row.classList.remove('moved'); }, 1300); }); });
+      });
+    }
+    setInterval(update, 15000);
+    setTimeout(update, 1000);
+  })();
+  </script>
 {% endif %}
 
   <p class="rb-note">Sursa: afișajele oficiale <a href="{{ source_url }}" target="_blank" rel="noopener">RAT Brașov (ratbv.ro)</a>, citite automat; orele sunt cele de plecare din stație. Afișajele nu spun nimic despre sărbătorile legale: în aceste zile RAT poate circula după alt program, verifică anunțurile de pe ratbv.ro. Pentru autobuzul spre Poiana vezi și <a href="/iarna-brasov/autobuz-20-poiana-brasov">pagina liniei 20 din Iarna în Brașov</a>.</p>

@@ -15,10 +15,11 @@ import threading
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from flask import Blueprint, abort, current_app, redirect, render_template
+from flask import Blueprint, abort, current_app, jsonify, redirect, render_template, request
 
 from editorial.presentation import SITE_NAME, SITE_URL
 from sources import ratbv
+from web import ratbv_plan
 
 log = logging.getLogger("web.ratbv")
 TZ = ZoneInfo("Europe/Bucharest")
@@ -144,6 +145,53 @@ def fmt_day(iso):
     return f"{d.day} {LUNI[d.month - 1]} {d.year}"
 
 
+def _minutes(t):
+    h, m = map(int, t.split(":"))
+    return h * 60 + m
+
+
+def trips_today(direction, now):
+    """Orele de azi ale fiecărei curse, în minute de la miezul nopții: [[stația 0, stația 1, ...], ...].
+
+    Afișajele RAT dau, în fiecare stație, aceeași listă de curse în aceeași ordine: cursa i trece prin stația k
+    la ora i din lista stației k. Capătul de linie nu are ore; sosirea acolo o estimăm cu durata ultimului tronson
+    (cel puțin un minut). Dacă listele nu au aceeași lungime sau orele nu cresc de la o stație la alta, nu dăm nimic:
+    animația ar arăta autobuze unde nu sunt.
+    """
+    stops = direction.get("stops") or []
+    if len(stops) < 2:
+        return []
+    kind, _ = times_for((stops[0].get("days") or {}), now.date())
+    if not kind:
+        return []
+    cols = [s.get("days", {}).get(kind) for s in stops]
+    if not cols[-1]:
+        cols = cols[:-1]
+        estimate_end = True
+    else:
+        estimate_end = False
+    if len(cols) < 2 or any(not c or len(c) != len(cols[0]) for c in cols):
+        return []
+    mins = [[_minutes(t) for t in c] for c in cols]
+    for k in range(1, len(mins)):
+        # cursele care trec de miezul nopții: în lista stației, „00:01” e sortat primul; îl mutăm la sfârșit, după 24:00
+        col, prev_first = mins[k], mins[k - 1][0]
+        for _ in range(len(col)):
+            if col[0] < prev_first - 60:
+                col.append(col.pop(0) + 1440)
+            else:
+                break
+    trips = []
+    for i in range(len(cols[0])):
+        row = [c[i] for c in mins]
+        if any(b < a or b - a > 45 for a, b in zip(row, row[1:])):
+            return []
+        if estimate_end:
+            row.append(row[-1] + max(1, row[-1] - row[-2]))
+        trips.append(row)
+    return trips
+
+
 def line_name(line):
     dus = (line.get("directions") or {}).get("dus") or {}
     return f"{dus.get('from')} – {dus.get('to')}" if dus.get("from") else f"Linia {line.get('code')}"
@@ -162,7 +210,13 @@ def hub_view(now=None):
                          "codes": sorted({e["code"] for e in s["entries"] if not e["last"]}, key=_code_key)}
                         for s in stops.values() if any(not e["last"] for e in s["entries"])),
                        key=lambda s: ratbv.slug(s["name"]))
-    return {"groups": [g for g in groups if g["lines"]], "stops": stop_list, "n_lines": len(lines),
+    running = 0
+    for ln in lines:
+        for direction in ln["directions"].values():
+            if direction_fresh(direction, now):
+                m = now.hour * 60 + now.minute
+                running += sum(1 for t in trips_today(direction, now) if t[0] <= m < t[-1])
+    return {"groups": [g for g in groups if g["lines"]], "stops": stop_list, "n_lines": len(lines), "running": running,
             "updated": fmt_day(data.get("updated")), "day_label": ZILE[now.weekday()]}
 
 
@@ -193,6 +247,7 @@ def line_view(code, now=None):
         tables = [{"kind": k, "label": KIND_LABEL.get(k, k), "rows": by_hour(t)}
                   for k, t in (first.get("days") or {}).items() if t]
         dirs.append({"key": d, "from": direction.get("from"), "to": direction.get("to"), "stops": stops,
+                     "trips": trips_today(direction, now) if fresh else [],
                      "tables": tables, "first_stop": first.get("name"), "fresh": fresh,
                      "valid_from": fmt_day(direction.get("valid_from")), "pdf": direction.get("pdf"),
                      "note": direction.get("note"), "source_url": direction.get("source_url"),
@@ -217,6 +272,7 @@ def stop_view(slug, now=None):
         nxt, tomorrow = next_departures(e["days"], now) if fresh else ([], None)
         kind, today = times_for(e["days"], now.date())
         rows.append({"code": e["code"], "to": e["to"], "path": line_path(e["code"]), "next": nxt, "tomorrow": tomorrow,
+                     "today_min": [_minutes(t) for t in today] if fresh else [], "group": group_of(e["code"]),
                      "fresh": fresh, "today_label": KIND_LABEL.get(kind, ""), "rows": by_hour(today),
                      "tables": [{"label": KIND_LABEL.get(k, k), "rows": by_hour(t)} for k, t in e["days"].items()
                                 if t and k != kind]})
@@ -245,7 +301,8 @@ def sitemap_entries():
     lastmod = (data.get("updated") or "")[:10] or datetime.now(TZ).date().isoformat()
     if not data.get("lines"):
         return []
-    entries = [{"loc": SITE_URL + HUB_PATH, "lastmod": lastmod, "changefreq": "daily", "priority": "0.8"}]
+    entries = [{"loc": SITE_URL + HUB_PATH, "lastmod": lastmod, "changefreq": "daily", "priority": "0.8"},
+               {"loc": SITE_URL + PLAN_PATH, "lastmod": lastmod, "changefreq": "weekly", "priority": "0.7"}]
     for code in data.get("order") or []:
         if ((data.get("lines") or {}).get(code) or {}).get("directions"):
             entries.append({"loc": SITE_URL + line_path(code), "lastmod": lastmod, "changefreq": "weekly", "priority": "0.7"})
@@ -258,7 +315,8 @@ def sitemap_entries():
 # ---------- rute ----------
 
 def _render(template, **kw):
-    return render_template(template, hub_path=HUB_PATH, categories=current_app.config.get("KP_CATEGORIES", {}),
+    return render_template(template, hub_path=HUB_PATH, plan_path=PLAN_PATH,
+                           categories=current_app.config.get("KP_CATEGORIES", {}),
                            source_url=ratbv.INDEX_URL, **kw)
 
 
@@ -300,6 +358,63 @@ def stop(slug):
     return _render("ratbv.html", kind="stop", v=v, meta={"title": title, "description": desc},
                    canonical=SITE_URL + v["path"],
                    jsonld=[webpage(title, desc, v["path"]), breadcrumbs((f"Stația {v['name']}", v["path"]))])
+
+
+PLAN_PATH = f"{HUB_PATH}/traseu"
+
+
+def plan_view(de, la, ora=None, now=None):
+    """Căutarea „De la … până la …”: locurile găsite, sugestiile și variantele (web/ratbv_plan.py)."""
+    now = now or now_local()
+    data, _ = load()
+    geo, routes, grid = ratbv_plan.load_geo(data)
+    v = {"de": de, "la": la, "ora": ora or "", "options": [], "src": None, "dst": None, "sug_de": [], "sug_la": [],
+         "day_label": ZILE[now.weekday()], "time": now.strftime("%H:%M"), "has_geo": bool(routes and geo)}
+    if not (de and la) or not v["has_geo"]:
+        return v
+    v["src"], v["sug_de"] = ratbv_plan.resolve(de, data, geo, routes)
+    v["dst"], v["sug_la"] = ratbv_plan.resolve(la, data, geo, routes)
+    if not v["src"] or not v["dst"]:
+        return v
+    cache = {}
+
+    def trips_for(rk):
+        if rk not in cache:
+            direction = routes[rk]["direction"]
+            cache[rk] = trips_today(direction, now) if direction_fresh(direction, now) else []
+        return cache[rk]
+
+    start = ratbv_plan.parse_time(ora, now)
+    v["start_hm"] = ratbv_plan.hm(start)
+    v["options"] = ratbv_plan.plan(v["src"], v["dst"], routes, grid, trips_for, start)
+    for o in v["options"]:
+        o["start_in"] = round(o["start"] - (now.hour * 60 + now.minute + now.second / 60))
+        for leg in o["legs"]:
+            leg["path"], leg["group"] = line_path(leg["code"]), group_of(leg["code"])
+    return v
+
+
+@bp.route(PLAN_PATH)
+def plan():
+    de, la = (request.args.get("de") or "").strip()[:80], (request.args.get("la") or "").strip()[:80]
+    v = plan_view(de, la, (request.args.get("ora") or "").strip()[:5])
+    if de and la:
+        title = f"Cu autobuzul de la {de} la {la}, Brașov"
+    else:
+        title = "Cu ce autobuz ajung? Traseu cu autobuzele RAT Brașov"
+    desc = "Scrie de unde pleci și unde vrei să ajungi: stație, stradă sau reper. Îți arătăm autobuzele RAT, cu orele din orar."
+    return _render("ratbv.html", kind="plan", v=v, meta={"title": title, "description": desc}, noindex=bool(de or la),
+                   canonical=SITE_URL + PLAN_PATH, jsonld=[webpage(title, desc, PLAN_PATH),
+                                                           breadcrumbs(("Traseu", PLAN_PATH))])
+
+
+@bp.route(f"{HUB_PATH}/locuri.json")
+def places():
+    data, _ = load()
+    geo, _, _ = ratbv_plan.load_geo(data)
+    resp = jsonify(ratbv_plan.places_index(data, geo))
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
 
 
 def register(app, categories=None):
