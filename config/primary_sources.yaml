@@ -13,6 +13,9 @@
 # Sursele care nu returnează nimic se dezactivează (enabled: false) sau se
 # completează cu feed_url / link_pattern corecte.
 
+# Documente mai vechi de atâtea zile nu se mai scriu (listele fără dată: prima rulare doar memorează ce există)
+max_age_days: 5
+
 sources:
   # Săcele - nișa cu cel mai bun trafic în Search Console
   - id: primaria-sacele
@@ -30,45 +33,74 @@ sources:
     category: "local"
     enabled: true
 
+  # /stiri-wp/ răspunde 403; știrile sunt pe /noutati/ (aceeași listă pe care o citește și scraperul principal,
+  # dar reporterul sare peste documentele deja rescrise, vezi _covered_urls)
   - id: primaria-brasov
     name: "Primăria Municipiului Brașov"
-    list_url: "https://www.brasovcity.ro/stiri-wp/"
-    feed_url: "https://www.brasovcity.ro/stiri-wp/feed/"
+    list_url: "https://www.brasovcity.ro/noutati/"
+    link_pattern: "/detalii-articol/"
+    accept_error_status: [404]   # paginile de articol răspund 404 deși au conținut
+    content_selector: "div.continut-anunt"
+    date_selector: "span.anunt-data"
     category: "local"
     enabled: true
 
+  # Oprit 2026-12-12: judbrasov.ro e în spatele unei verificări anti-bot („Verifying your browser...", 503),
+  # iar www.judbrasov.ro are certificat pentru alt nume. Nu ocolim protecția; de reactivat dacă CJ
+  # publică un feed RSS sau ne pune pe lista albă.
   - id: cj-brasov
     name: "Consiliul Județean Brașov"
-    list_url: "https://www.judbrasov.ro/"
+    list_url: "https://judbrasov.ro/"
     link_pattern: "/(stiri|comunicate|noutati|anunturi)/"
     category: "local"
-    enabled: true
+    enabled: false
 
-  - id: ipj-brasov
+  # Serverul IPJ nu trimite certificatul intermediar Sectigo DV R36; îl adăugăm noi (ca_extra), verificarea TLS
+  # rămâne pornită. Știrile IPJ sunt mai ales infracțiuni și arestări: merg ca ciorne (drafts), nu direct pe site.
+  - id: ipj-brasov-comunicate
     name: "IPJ Brașov"
-    list_url: "https://bv.politiaromana.ro/ro/stiri"
-    link_pattern: "/ro/stiri/[^/?#]+"
+    list_url: "https://bv.politiaromana.ro/ro/stiri-si-media/comunicate"
+    link_pattern: "^/ro/stiri-si-media/comunicate/[^/?#]+$"
+    ca_extra: "config/certs/sectigo-public-server-auth-ca-dv-r36.pem"
     category: "social"
+    drafts: true
     enabled: true
 
+  - id: ipj-brasov-stiri
+    name: "IPJ Brașov"
+    list_url: "https://bv.politiaromana.ro/ro/stiri-si-media/stiri"
+    link_pattern: "^/ro/stiri-si-media/stiri/[^/?#]+$"
+    ca_extra: "config/certs/sectigo-public-server-auth-ca-dv-r36.pem"
+    category: "social"
+    drafts: true
+    enabled: true
+
+  # Oprit 2026-12-12: isubv.ro nu mai există (DNS). TODO: adresa nouă a ISU Brașov.
   - id: isu-brasov
     name: "ISU Brașov"
     list_url: "https://www.isubv.ro/"
     link_pattern: "/(comunicate|stiri|noutati)/"
     category: "social"
-    enabled: true
+    enabled: false
 
+  # Feed-ul /feed/ dă 500; pagina de presă e WordPress, articolele au rel="bookmark".
+  # Categoria „politica" e sensibilă: articolele merg ca ciorne.
   - id: prefectura-brasov
     name: "Instituția Prefectului Județul Brașov"
-    list_url: "https://bv.prefectura.mai.gov.ro/"
-    feed_url: "https://bv.prefectura.mai.gov.ro/feed/"
+    list_url: "https://bv.prefectura.mai.gov.ro/media/presa/"
+    link_selector: "a[rel=bookmark]"
+    autodiscovery: false
     category: "politica"
     enabled: true
 
+  # Feed-urile RSS ale ISJ nu sunt în ordine cronologică; pe prima pagină sunt cele mai noi știri,
+  # cu id numeric crescător în URL (sort_by_id).
   - id: isj-brasov
     name: "Inspectoratul Școlar Județean Brașov"
-    list_url: "https://www.isjbrasov.ro/"
-    link_pattern: "/(comunicate|stiri|noutati|anunturi)/"
+    list_url: "https://www.isjbrasov.ro/?view=featured"
+    link_pattern: "^/index.php/(82-noutati|83-media/presa-1)/\\d+-"
+    sort_by_id: true
+    autodiscovery: false
     category: "cultura"
     enabled: true
 

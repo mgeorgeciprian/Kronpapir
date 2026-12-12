@@ -19,7 +19,8 @@ import logging
 import re
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlparse
@@ -47,6 +48,7 @@ CONTENT_SELECTORS = [
 ]
 MAX_SOURCE_CHARS = 12000
 MIN_SOURCE_CHARS = 300
+MAX_AGE_DAYS = 5  # documentele mai vechi nu mai sunt știri (config: max_age_days)
 
 ROMANIAN_RULES = """LIMBA ROMÂNĂ CORECTĂ:
 - Diacritice obligatorii (ă, â, î, ș, ț), acord subiect-predicat mereu corect
@@ -173,6 +175,44 @@ def _parse_json(text: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _parse_date(value: str) -> Optional[datetime]:
+    """Data unui document (RFC 822 din feed, ISO din meta/time, dd.mm.yyyy) ca datetime naiv local, sau None."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    try:
+        d = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError):
+        d = None
+    if d is None:
+        try:
+            d = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            m = re.search(r"\b(\d{1,2})[./](\d{1,2})[./](20\d{2})\b", value)
+            if not m:
+                return None
+            try:
+                d = datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+            except ValueError:
+                return None
+    if d.tzinfo:
+        d = d.astimezone().replace(tzinfo=None)
+    return d
+
+
+def _page_date(soup) -> str:
+    """Data publicării din pagină: meta article:published_time / datePublished sau <time datetime>."""
+    for attrs in ({"property": "article:published_time"}, {"itemprop": "datePublished"},
+                  {"name": "date"}, {"property": "og:updated_time"}):
+        m = soup.find("meta", attrs=attrs)
+        if m and m.get("content") and _parse_date(m["content"]):
+            return m["content"]
+    t = soup.find("time", attrs={"datetime": True})
+    if t and _parse_date(t["datetime"]):
+        return t["datetime"]
+    return ""
+
+
 class PrimarySourceFetcher:
     """Descoperă și descarcă documente oficiale noi."""
 
@@ -183,6 +223,25 @@ class PrimarySourceFetcher:
         self.session = requests.Session()
         self.session.headers["User-Agent"] = USER_AGENT
         self.seen = self._load_seen()
+        self.base_dir = Path(config_path).resolve().parent.parent
+
+    def _verify_for(self, source: Dict[str, Any]):
+        """Pachetul de certificate pentru sursă: certifi + intermediarul lipsă (ca_extra), altfel implicit.
+
+        Unele servere (ex. IPJ) nu trimit certificatul intermediar; browserele îl descarcă singure (AIA),
+        requests nu. Verificarea TLS rămâne pornită: doar completăm lanțul cu intermediarul oficial.
+        """
+        extra = source.get("ca_extra")
+        if not extra:
+            return True
+        import certifi
+        extra_path = self.base_dir / extra
+        bundle = self.state_path.parent / "press_reporter_ca" / f"{extra_path.stem}-bundle.pem"
+        if not bundle.exists() or bundle.stat().st_mtime < max(extra_path.stat().st_mtime,
+                                                                Path(certifi.where()).stat().st_mtime):
+            bundle.parent.mkdir(parents=True, exist_ok=True)
+            bundle.write_text(Path(certifi.where()).read_text() + "\n" + extra_path.read_text())
+        return str(bundle)
 
     # --- stare ---
     def _load_seen(self) -> Dict[str, str]:
@@ -199,10 +258,12 @@ class PrimarySourceFetcher:
         self.state_path.write_text(json.dumps(self.seen, ensure_ascii=False, indent=1), encoding="utf-8")
 
     # --- HTTP ---
-    def _get(self, url: str) -> Optional[str]:
+    def _get(self, url: str, verify=True, accept_status=()) -> Optional[str]:
         try:
-            r = self.session.get(url, timeout=self.timeout)
-            r.raise_for_status()
+            r = self.session.get(url, timeout=self.timeout, verify=verify)
+            # unele site-uri oficiale răspund 404 deși pagina are conținut (brasovcity.ro), ca în scrapers/base_scraper.py
+            if not (r.status_code in accept_status and r.text):
+                r.raise_for_status()
             r.encoding = r.apparent_encoding or r.encoding
             return r.text
         except Exception as e:
@@ -215,29 +276,34 @@ class PrimarySourceFetcher:
 
     def discover(self, source: Dict[str, Any], limit: int = 10) -> List[Dict[str, str]]:
         """Returnează [{url, title, date}] pentru cele mai recente documente ale sursei."""
+        verify = self._verify_for(source)
         feed_url = source.get("feed_url")
-        items = self._from_feed(feed_url, limit) if feed_url else []
+        items = self._from_feed(feed_url, limit, verify) if feed_url else []
         if items:
-            return items
+            return self._tag(items, source, verify)
 
-        page = self._get(source["list_url"])
+        page = self._get(source["list_url"], verify)
         if not page:
             return []
         soup = BeautifulSoup(page, "html.parser")
 
         alt = soup.find("link", attrs={"type": re.compile(r"application/(rss|atom)\+xml")})
-        if alt and alt.get("href"):
-            items = self._from_feed(urljoin(source["list_url"], alt["href"]), limit)
+        if alt and alt.get("href") and source.get("autodiscovery", True):
+            items = self._from_feed(urljoin(source["list_url"], alt["href"]), limit, verify)
             if items:
-                return items
+                return self._tag(items, source, verify)
 
         pattern = source.get("link_pattern")
-        if not pattern:
+        selector = source.get("link_selector")
+        if not pattern and not selector:
             return []
-        rx = re.compile(pattern)
+        rx = re.compile(pattern or ".")
         host = urlparse(source["list_url"]).netloc
+        anchors = soup.select(selector) if selector else soup.find_all("a", href=True)
         found, seen_urls = [], set()
-        for a in soup.find_all("a", href=True):
+        for a in anchors:
+            if not a.get("href"):
+                continue
             url = urljoin(source["list_url"], a["href"]).split("#")[0]
             title = a.get_text(" ", strip=True)
             if (urlparse(url).netloc != host or url in seen_urls or not rx.search(urlparse(url).path)
@@ -245,14 +311,28 @@ class PrimarySourceFetcher:
                 continue
             seen_urls.add(url)
             found.append({"url": url, "title": title, "date": ""})
-            if len(found) >= limit:
-                break
-        return found
+        if source.get("sort_by_id"):
+            # liste fără ordine cronologică (ex. ISJ): id-ul numeric din URL crește cu fiecare articol
+            def _id(item):
+                m = re.search(r"/(\d+)-[^/]*$", urlparse(item["url"]).path)
+                return int(m.group(1)) if m else 0
+            found.sort(key=_id, reverse=True)
+        return self._tag(found[:limit], source, verify)
 
-    def _from_feed(self, feed_url: str, limit: int) -> List[Dict[str, str]]:
+    @staticmethod
+    def _tag(items, source, verify):
+        for i in items:
+            i["source_id"] = source.get("id", "")
+            i["verify"] = verify
+            i["accept_status"] = tuple(source.get("accept_error_status") or ())
+            i["content_selector"] = source.get("content_selector", "")
+            i["date_selector"] = source.get("date_selector", "")
+        return items
+
+    def _from_feed(self, feed_url: str, limit: int, verify=True) -> List[Dict[str, str]]:
         if not feedparser:
             return []
-        raw = self._get(feed_url)
+        raw = self._get(feed_url, verify)
         if not raw:
             return []
         feed = feedparser.parse(raw)
@@ -264,15 +344,20 @@ class PrimarySourceFetcher:
 
     # --- extragere ---
     def fetch_document(self, item: Dict[str, str]) -> Optional[Dict[str, str]]:
-        html = self._get(item["url"])
+        html = self._get(item["url"], item.get("verify", True), item.get("accept_status", ()))
         if not html:
             return None
         soup = BeautifulSoup(html, "html.parser")
+        page_date = _page_date(soup)
+        if not page_date and item.get("date_selector"):
+            node = soup.select_one(item["date_selector"])
+            if node and _parse_date(node.get_text(" ", strip=True)):
+                page_date = node.get_text(" ", strip=True)
         for tag in soup(["script", "style", "nav", "header", "footer", "aside", "form"]):
             tag.decompose()
 
         text = ""
-        for sel in CONTENT_SELECTORS:
+        for sel in ([item["content_selector"]] if item.get("content_selector") else []) + CONTENT_SELECTORS:
             node = soup.select_one(sel)
             if node:
                 text = node.get_text("\n", strip=True)
@@ -289,7 +374,7 @@ class PrimarySourceFetcher:
         return {
             "url": item["url"],
             "title": title,
-            "date": item.get("date", ""),
+            "date": item.get("date", "") or page_date,
             "text": text[:MAX_SOURCE_CHARS],
             "image": og.get("content", "") if og else "",
         }
@@ -399,7 +484,10 @@ class ReporterAgent:
 
         # anul curent și data documentului pot apărea legitim în text
         allowed = {str(datetime.now().year)} | set(_numbers(doc["title"] + " " + doc["date"]))
-        problems = self.verify(draft, doc["title"] + "\n" + doc["text"], allowed)
+        # Cine a publicat documentul e un fapt: îl dăm și verificatorului, ca atribuirea să fie verificabilă
+        header = (f"Publicat de: {source['name']}, pe {doc['url']}\n"
+                  f"Data publicării: {doc['date'] or 'nespecificată'}\nTitlu: {doc['title']}\n")
+        problems = self.verify(draft, header + doc["text"], allowed)
         if problems:
             return {"status": "rejected", "reason": "; ".join(problems)[:500]}
 
@@ -449,6 +537,20 @@ class ReporterAgent:
         return {"status": "published", "article": article}
 
 
+def _covered_urls(processed_dir: Path) -> set:
+    """URL-urile surselor deja transformate în articole (rescrieri sau reporter), ca să nu scriem de două ori."""
+    urls = set()
+    for f in processed_dir.glob("*.json"):
+        try:
+            a = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for key in ("url", "source_url"):
+            if isinstance(a, dict) and a.get(key):
+                urls.add(a[key])
+    return urls
+
+
 def run_reporter(base_dir: Path, api_key: str, model: str, checker_model: Optional[str] = None,
                  max_articles: int = 5, per_source: int = 3, include_weather: bool = True,
                  dry_run: bool = False) -> Dict[str, Any]:
@@ -460,9 +562,24 @@ def run_reporter(base_dir: Path, api_key: str, model: str, checker_model: Option
     agent = ReporterAgent(api_key, model, checker_model)
     stats = {"published": 0, "skipped": 0, "rejected": 0, "error": 0, "slugs": []}
 
-    def save(article: Dict[str, Any]):
+    stats["drafts"] = 0
+    max_age = timedelta(days=float(fetcher.config.get("max_age_days", MAX_AGE_DAYS)))
+    covered = _covered_urls(processed_dir)
+
+    def save(article: Dict[str, Any], source: Optional[Dict[str, Any]] = None):
+        from editorial import factcheck as fc
+        # sensibil: sursa cere ciorne, sau categoria sursei ori a articolului e sensibilă (modelul își alege categoria)
+        sensitive = (bool(source and source.get("drafts"))
+                     or (source or {}).get("category") in fc.SENSITIVE_CATEGORIES
+                     or article.get("category") in fc.SENSITIVE_CATEGORIES)
         if dry_run:
-            logger.info(f"   [dry-run] {article['title']}")
+            logger.info(f"   [dry-run]{' [ciornă]' if sensitive else ''} {article['title']}")
+            return
+        if sensitive:
+            # aceeași regulă ca reporterul de serviciu: subiectele sensibile așteaptă un om
+            from editorial import store as editorial_store
+            editorial_store.save_draft(article, reason="Reporter comunicate: subiect sensibil, de verificat")
+            stats["drafts"] += 1
             return
         (processed_dir / f"{article['id']}.json").write_text(
             json.dumps(article, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -484,19 +601,45 @@ def run_reporter(base_dir: Path, api_key: str, model: str, checker_model: Option
         if stats["published"] >= max_articles:
             break
         logger.info(f"🔎 {source['name']}")
-        new_items = [i for i in fetcher.discover(source) if i["url"] not in fetcher.seen][:per_source]
+        source_key = f"source:{source.get('id', source['name'])}"
+        first_run = source_key not in fetcher.seen
+        discovered = fetcher.discover(source)
+        if discovered and not dry_run:
+            fetcher.mark_seen(source_key, "initialized" if first_run else "checked")
+        new_items = [i for i in discovered if i["url"] not in fetcher.seen][:per_source]
         for item in new_items:
             if stats["published"] >= max_articles:
                 break
+            if item["url"] in covered:
+                logger.info(f"   ↷ deja acoperit: {item['title'][:60]}")
+                if not dry_run:
+                    fetcher.mark_seen(item["url"], "covered")
+                continue
             doc = fetcher.fetch_document(item)
             if not doc:
                 if not dry_run:
                     fetcher.mark_seen(item["url"], "unreadable")
                 continue
+            doc_date = _parse_date(doc["date"])
+            if doc_date is None and first_run:
+                # listă fără date, prima rulare: nu știm ce e nou, deci doar memorăm ce există acum
+                logger.info(f"   ↷ prima rulare, fără dată: {item['title'][:60]}")
+                stats.setdefault("baseline", 0)
+                stats["baseline"] += 1
+                if not dry_run:
+                    fetcher.mark_seen(item["url"], "baseline")
+                continue
+            if doc_date is not None and datetime.now() - doc_date > max_age:
+                logger.info(f"   ↷ vechi ({doc_date:%d.%m.%Y}): {item['title'][:60]}")
+                stats.setdefault("old", 0)
+                stats["old"] += 1
+                if not dry_run:
+                    fetcher.mark_seen(item["url"], "old")
+                continue
             res = agent.write_from_document(doc, source)
             stats[res["status"]] += 1
             if res["status"] == "published":
-                save(res["article"])
+                save(res["article"], source)
                 logger.info(f"   ✅ {res['article']['title'][:70]}")
             else:
                 logger.info(f"   ↷ {res['status']}: {item['title'][:50]} — {res.get('reason', '')[:120]}")
