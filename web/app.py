@@ -3,6 +3,7 @@ KronPapir - Romanian Local News Aggregator
 Brașov/Covasna Area
 """
 
+import hashlib
 import json
 import os
 import uuid
@@ -15,6 +16,12 @@ from datetime import datetime, timedelta
 from html import escape as html_escape
 from pathlib import Path
 from functools import wraps
+from contextlib import contextmanager
+
+try:
+    import fcntl  # POSIX only; the production server is Linux
+except ImportError:  # pragma: no cover
+    fcntl = None
 
 from flask import Flask, render_template, jsonify, request, abort, session, redirect, url_for, Response
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -403,102 +410,189 @@ def _fallback_copy_web(article):
 
 _analytics_lock = threading.Lock()
 
-@app.before_request
-def track_visit():
-    """Lightweight internal analytics tracker."""
-    path = request.path
-    # Skip static, admin, API, SEO, contributor panel, and favicon paths
-    if any(path.startswith(p) for p in ('/static', '/admin', '/api/', '/robots', '/sitemap', '/google6', '/colaborator/panou', '/colaborator/scrie', '/colaborator/editeaza', '/colaborator/sterge', '/colaborator/login', '/colaborator/logout', '/colaborator/inregistrare')):
-        return
-    if path == '/favicon.ico':
-        return
+# Paths that are never counted as page views
+_ANALYTICS_SKIP_PREFIXES = (
+    '/static', '/admin', '/api/', '/robots', '/sitemap', '/google6', '/feed', '/rss',
+    '/colaborator/panou', '/colaborator/scrie', '/colaborator/editeaza', '/colaborator/sterge',
+    '/colaborator/login', '/colaborator/logout', '/colaborator/inregistrare',
+)
 
-    # Skip bots
+# User-agent fragments that identify crawlers, scrapers, link previews and monitors
+_BOT_UA_TOKENS = (
+    'bot', 'crawl', 'spider', 'slurp', 'scrape', 'fetch', 'preview', 'monitor', 'uptime',
+    'pingdom', 'lighthouse', 'pagespeed', 'headless', 'phantomjs', 'selenium', 'playwright',
+    'puppeteer', 'facebookexternalhit', 'facebookcatalog', 'meta-externalagent', 'whatsapp',
+    'telegram', 'discord', 'skype', 'embedly', 'quora link', 'bytespider', 'petalbot',
+    'ahrefs', 'semrush', 'mj12', 'dotbot', 'yandex', 'baidu', 'sogou', 'seznam', 'gptbot',
+    'claudebot', 'anthropic', 'perplexity', 'ccbot', 'amazonbot', 'applebot', 'google-',
+    'curl', 'wget', 'python', 'requests', 'aiohttp', 'httpx', 'go-http-client', 'java/',
+    'okhttp', 'axios', 'node-fetch', 'undici', 'libwww', 'httpclient', 'apache-http',
+    'scrapy', 'feedparser', 'rss', 'feed', 'nutch', 'zgrab', 'masscan', 'nmap', 'censys',
+)
+
+
+def _is_bot_request():
+    """Best-effort detection of non-human traffic."""
     ua = (request.headers.get('User-Agent') or '').lower()
-    if any(bot in ua for bot in ('bot', 'crawler', 'spider', 'curl', 'wget', 'python-requests')):
-        return
+    if not ua or len(ua) < 20:
+        return True
+    if any(token in ua for token in _BOT_UA_TOKENS):
+        return True
+    # Real browsers always send Accept-Language; most bots and scripts do not
+    if not request.headers.get('Accept-Language'):
+        return True
+    return False
 
-    try:
+
+def _client_ip():
+    """Real client IP when running behind nginx (gunicorn listens on 127.0.0.1)."""
+    forwarded = request.headers.get('X-Forwarded-For', '')
+    if forwarded:
+        return forwarded.split(',')[0].strip()
+    return request.headers.get('X-Real-IP') or request.remote_addr or ''
+
+
+def _visitor_id(day):
+    """Anonymous daily visitor id: hash of IP + user agent + date + secret.
+
+    No cookie is set and the raw IP is never stored. The date in the hash means
+    the same person gets a new id every day, so visitors cannot be followed
+    across days.
+    """
+    raw = f"{app.secret_key}|{day}|{_client_ip()}|{request.headers.get('User-Agent', '')}"
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()[:16]
+
+
+@contextmanager
+def _analytics_file_lock():
+    """Lock shared by all gunicorn workers (a threading.Lock only covers one process)."""
+    with _analytics_lock:
         ANALYTICS_DIR.mkdir(parents=True, exist_ok=True)
+        with open(ANALYTICS_DIR / '.lock', 'w') as lock_file:
+            if fcntl:
+                fcntl.flock(lock_file, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if fcntl:
+                    fcntl.flock(lock_file, fcntl.LOCK_UN)
+
+
+def _new_analytics_day(day):
+    return {
+        'date': day,
+        'total_views': 0,
+        'unique_visitors': 0,
+        'bot_views': 0,
+        'visitors': [],
+        'pages': {},
+        'referrers': {},
+        'utm_sources': {},
+        'utm_campaigns': {},
+        'views': [],
+    }
+
+
+@app.after_request
+def track_visit(response):
+    """Lightweight internal analytics: counts human page views and unique visitors.
+
+    Only successful GET requests that return an HTML page are counted, so 404s,
+    redirects, vulnerability probes, images and JSON calls are ignored.
+    """
+    try:
+        path = request.path
+        if request.method != 'GET' or response.status_code != 200:
+            return response
+        if response.mimetype != 'text/html':
+            return response
+        if path == '/favicon.ico' or any(path.startswith(p) for p in _ANALYTICS_SKIP_PREFIXES):
+            return response
+        # Browser prefetch / prerender is not a real visit
+        purpose = (request.headers.get('Sec-Purpose') or request.headers.get('Purpose') or '').lower()
+        if 'prefetch' in purpose or 'prerender' in purpose:
+            return response
+        # The site owner browsing their own site should not inflate the numbers
+        if session.get('admin_logged_in'):
+            return response
+
+        is_bot = _is_bot_request()
         today = datetime.now().strftime('%Y-%m-%d')
         analytics_file = ANALYTICS_DIR / f'{today}.json'
 
-        # Parse referrer domain
-        referrer = request.referrer or ''
-        if referrer:
-            try:
-                referrer_domain = urllib.parse.urlparse(referrer).netloc or 'direct'
-            except Exception:
-                referrer_domain = 'direct'
-        else:
-            referrer_domain = 'direct'
-
-        # UTM params
-        utm_source = request.args.get('utm_source', '')
-        utm_medium = request.args.get('utm_medium', '')
-        utm_campaign = request.args.get('utm_campaign', '')
-
-        view = {
-            'path': path,
-            'referrer': referrer_domain,
-            'utm_source': utm_source,
-            'utm_medium': utm_medium,
-            'utm_campaign': utm_campaign,
-            'timestamp': datetime.now().isoformat(),
-        }
-
-        with _analytics_lock:
-            # Load existing data
+        with _analytics_file_lock():
             if analytics_file.exists():
                 with open(analytics_file, 'r', encoding='utf-8') as f:
                     data = json.load(f)
             else:
-                data = {
-                    'date': today,
-                    'total_views': 0,
-                    'pages': {},
-                    'referrers': {},
-                    'utm_sources': {},
-                    'utm_campaigns': {},
-                    'views': [],
-                }
+                data = _new_analytics_day(today)
 
-            # Update summary counters
-            data['total_views'] = data.get('total_views', 0) + 1
-            pages = data.get('pages', {})
-            pages[path] = pages.get(path, 0) + 1
-            data['pages'] = pages
+            if is_bot:
+                data['bot_views'] = data.get('bot_views', 0) + 1
+            else:
+                _record_human_view(data, path, today)
 
-            referrers = data.get('referrers', {})
-            referrers[referrer_domain] = referrers.get(referrer_domain, 0) + 1
-            data['referrers'] = referrers
-
-            if utm_source:
-                utm_sources = data.get('utm_sources', {})
-                utm_sources[utm_source] = utm_sources.get(utm_source, 0) + 1
-                data['utm_sources'] = utm_sources
-
-            if utm_campaign:
-                # Store campaign with source for context
-                campaign_key = utm_campaign
-                utm_campaigns = data.get('utm_campaigns', {})
-                if campaign_key not in utm_campaigns:
-                    utm_campaigns[campaign_key] = {'count': 0, 'source': utm_source}
-                utm_campaigns[campaign_key]['count'] = utm_campaigns[campaign_key].get('count', 0) + 1
-                data['utm_campaigns'] = utm_campaigns
-
-            # Append to views array (cap at 500)
-            views = data.get('views', [])
-            views.append(view)
-            if len(views) > 500:
-                views = views[-500:]
-            data['views'] = views
-
-            # Write back
-            with open(analytics_file, 'w', encoding='utf-8') as f:
+            # Atomic write: a crash mid-write can no longer corrupt the day's file
+            tmp_file = analytics_file.with_suffix('.json.tmp')
+            with open(tmp_file, 'w', encoding='utf-8') as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
+            os.replace(tmp_file, analytics_file)
     except Exception as e:
         print(f"Analytics tracking error: {e}")
+    return response
+
+
+def _record_human_view(data, path, today):
+    referrer = request.referrer or ''
+    referrer_domain = 'direct'
+    if referrer:
+        try:
+            referrer_domain = urllib.parse.urlparse(referrer).netloc or 'direct'
+        except Exception:
+            pass
+
+    utm_source = request.args.get('utm_source', '')
+    utm_medium = request.args.get('utm_medium', '')
+    utm_campaign = request.args.get('utm_campaign', '')
+
+    data['total_views'] = data.get('total_views', 0) + 1
+
+    visitors = set(data.get('visitors', []))
+    visitors.add(_visitor_id(today))
+    data['visitors'] = sorted(visitors)
+    data['unique_visitors'] = len(visitors)
+
+    pages = data.get('pages', {})
+    pages[path] = pages.get(path, 0) + 1
+    data['pages'] = pages
+
+    referrers = data.get('referrers', {})
+    referrers[referrer_domain] = referrers.get(referrer_domain, 0) + 1
+    data['referrers'] = referrers
+
+    if utm_source:
+        utm_sources = data.get('utm_sources', {})
+        utm_sources[utm_source] = utm_sources.get(utm_source, 0) + 1
+        data['utm_sources'] = utm_sources
+
+    if utm_campaign:
+        utm_campaigns = data.get('utm_campaigns', {})
+        if utm_campaign not in utm_campaigns:
+            utm_campaigns[utm_campaign] = {'count': 0, 'source': utm_source}
+        utm_campaigns[utm_campaign]['count'] = utm_campaigns[utm_campaign].get('count', 0) + 1
+        data['utm_campaigns'] = utm_campaigns
+
+    # Recent views log (capped at 500)
+    views = data.get('views', [])
+    views.append({
+        'path': path,
+        'referrer': referrer_domain,
+        'utm_source': utm_source,
+        'utm_medium': utm_medium,
+        'utm_campaign': utm_campaign,
+        'timestamp': datetime.now().isoformat(),
+    })
+    data['views'] = views[-500:]
 
 
 @app.route('/')
@@ -968,15 +1062,26 @@ def admin_dashboard():
             if day_file.exists():
                 with open(day_file, 'r', encoding='utf-8') as f:
                     day_data = json.load(f)
-                analytics_week.append({'date': day, 'views': day_data.get('total_views', 0)})
+                analytics_week.append({
+                    'date': day,
+                    'views': day_data.get('total_views', 0),
+                    # None for days recorded before unique-visitor tracking existed
+                    'visitors': day_data.get('unique_visitors'),
+                })
             else:
-                analytics_week.append({'date': day, 'views': 0})
+                analytics_week.append({'date': day, 'views': 0, 'visitors': 0})
     except Exception as e:
         print(f"Error loading analytics: {e}")
 
     # Compute top referrers, pages, UTM data
     views_today = analytics_today.get('total_views', 0)
     views_yesterday = analytics_yesterday.get('total_views', 0)
+    visitors_today = analytics_today.get('unique_visitors')
+    visitors_yesterday = analytics_yesterday.get('unique_visitors')
+    bots_today = analytics_today.get('bot_views', 0)
+    week_views = sum(d['views'] for d in analytics_week)
+    week_visitors = sum(d['visitors'] or 0 for d in analytics_week)
+    week_visitors_complete = all(d['visitors'] is not None for d in analytics_week)
 
     top_referrers = sorted(
         analytics_today.get('referrers', {}).items(),
@@ -1012,6 +1117,12 @@ def admin_dashboard():
         categories=CATEGORIES,
         views_today=views_today,
         views_yesterday=views_yesterday,
+        visitors_today=visitors_today,
+        visitors_yesterday=visitors_yesterday,
+        bots_today=bots_today,
+        week_views=week_views,
+        week_visitors=week_visitors,
+        week_visitors_complete=week_visitors_complete,
         top_referrer_name=top_referrer_name,
         top_referrers=top_referrers,
         top_pages=top_pages,
