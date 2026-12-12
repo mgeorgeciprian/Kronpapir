@@ -4,6 +4,7 @@ Brașov/Covasna Area
 """
 
 import gzip
+import hashlib
 import json
 import os
 import uuid
@@ -19,6 +20,12 @@ from zoneinfo import ZoneInfo
 from html import escape as html_escape
 from pathlib import Path
 from functools import wraps
+from contextlib import contextmanager
+
+try:
+    import fcntl  # POSIX only; the production server is Linux
+except ImportError:  # pragma: no cover
+    fcntl = None
 
 from flask import Flask, render_template, jsonify, request, abort, session, redirect, url_for, Response
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -69,7 +76,7 @@ ADSENSE_ENABLED = (os.getenv('ADSENSE_ENABLED', 'false').lower() == 'true'
 # Sloturi manuale opționale; fără ele, reclamele vin din „Anunțuri automate” (setate în contul AdSense).
 ADSENSE_SLOT_HEADER = os.getenv('ADSENSE_SLOT_HEADER', '').strip()
 ADSENSE_SLOT_FOOTER = os.getenv('ADSENSE_SLOT_FOOTER', '').strip()
-GA_MEASUREMENT_ID = os.getenv('GA_MEASUREMENT_ID', '').strip()
+GA_MEASUREMENT_ID = os.getenv('GA_MEASUREMENT_ID', 'G-1FXEVTYR8T').strip()
 GOOGLE_SEARCH_CONSOLE_TOKEN = os.getenv('GOOGLE_SEARCH_CONSOLE_TOKEN', '')
 PIXABAY_API_KEY = os.getenv('PIXABAY_API_KEY', '')
 
@@ -519,8 +526,26 @@ _ANALYTICS_SKIP = ('/static', '/admin', '/api/', '/robots', '/sitemap', '/google
 
 
 def _empty_analytics(today):
-    return {'date': today, 'total_views': 0, 'pages': {}, 'referrers': {},
-            'utm_sources': {}, 'utm_campaigns': {}, 'views': []}
+    return {'date': today, 'total_views': 0, 'unique_visitors': 0, 'bot_views': 0, 'visitors': [],
+            'pages': {}, 'referrers': {}, 'utm_sources': {}, 'utm_campaigns': {}, 'views': []}
+
+
+def _client_ip():
+    """IP-ul real al vizitatorului în spatele nginx (gunicorn ascultă pe 127.0.0.1)."""
+    forwarded = request.headers.get('X-Forwarded-For', '')
+    if forwarded:
+        return forwarded.split(',')[0].strip()
+    return request.headers.get('X-Real-IP') or request.remote_addr or ''
+
+
+def _visitor_id(day):
+    """Id anonim pe zi: hash din IP + user agent + dată + cheia secretă.
+
+    Nu se pune niciun cookie și IP-ul nu se salvează. Data intră în hash, deci același om
+    primește alt id în fiecare zi și nu poate fi urmărit de la o zi la alta.
+    """
+    raw = f"{app.secret_key}|{day}|{_client_ip()}|{request.headers.get('User-Agent', '')}"
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()[:16]
 
 
 def _read_analytics(path, today):
@@ -541,6 +566,19 @@ def _read_analytics(path, today):
     return _empty_analytics(today)
 
 
+def _write_analytics(path, data):
+    """Scriere atomică: fișierul zilei nu ajunge niciodată pe jumătate scris."""
+    tmp = path.with_suffix(f'.tmp-{os.getpid()}')
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def record_bot_view(today=None):
+    """Numără o afișare de la un bot (bot_views), fără să o pună la vizite."""
+    record_view(None, today)
+
+
 def record_view(view, today=None):
     """Adaugă o vizită în data/analytics/<zi>.json.
 
@@ -555,7 +593,17 @@ def record_view(view, today=None):
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
             data = _read_analytics(path, today)
+            if view is None:  # bot: doar numărul, fără pagină sau referrer
+                data['bot_views'] = data.get('bot_views', 0) + 1
+                _write_analytics(path, data)
+                return
             data['total_views'] = data.get('total_views', 0) + 1
+            visitor = view.pop('visitor', None)
+            if visitor:
+                visitors = set(data.get('visitors', []))
+                visitors.add(visitor)
+                data['visitors'] = sorted(visitors)
+                data['unique_visitors'] = len(visitors)
             pages = data.setdefault('pages', {})
             pages[view['path']] = pages.get(view['path'], 0) + 1
             refs = data.setdefault('referrers', {})
@@ -568,10 +616,7 @@ def record_view(view, today=None):
                     view['utm_campaign'], {'count': 0, 'source': view['utm_source']})
                 camp['count'] = camp.get('count', 0) + 1
             data['views'] = (data.get('views', []) + [view])[-500:]
-            tmp = path.with_suffix(f'.tmp-{os.getpid()}')
-            with open(tmp, 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            os.replace(tmp, path)
+            _write_analytics(path, data)
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
 
@@ -585,8 +630,15 @@ def track_visit(response):
             return response
         if not (response.mimetype or '').startswith(('text/html', 'text/markdown')):
             return response
+        # Prefetch/prerender din browser nu e o vizită; nici adminul care se uită pe site
+        purpose = (request.headers.get('Sec-Purpose') or request.headers.get('Purpose') or '').lower()
+        if 'prefetch' in purpose or 'prerender' in purpose or session.get('admin_logged_in'):
+            return response
         ua = (request.headers.get('User-Agent') or '').lower()
-        if not ua or any(bot in ua for bot in ('bot', 'crawler', 'spider', 'curl', 'wget', 'python-requests', 'headless')):
+        if (not ua or len(ua) < 20 or not request.headers.get('Accept-Language')
+                or any(bot in ua for bot in ('bot', 'crawler', 'spider', 'curl', 'wget', 'python-requests', 'headless'))):
+            # Browserele reale trimit mereu Accept-Language; boții de obicei nu
+            record_bot_view()
             return response
         referrer = request.referrer or ''
         try:
@@ -600,6 +652,7 @@ def track_visit(response):
             'utm_medium': request.args.get('utm_medium', ''),
             'utm_campaign': request.args.get('utm_campaign', ''),
             'timestamp': datetime.now().isoformat(),
+            'visitor': _visitor_id(datetime.now().strftime('%Y-%m-%d')),
         })
     except Exception as e:
         print(f"Analytics tracking error: {e}")
@@ -846,6 +899,64 @@ def editoriale():
         categories=CATEGORIES,
         adsense_enabled=ADSENSE_ENABLED,
         adsense_client_id=ADSENSE_CLIENT_ID
+    )
+
+
+@app.route('/localitate/<slug>')
+def locality(slug):
+    """Știri dintr-o localitate din zona Brașov (Săcele, Tărlungeni, ...)."""
+    from utils.localities import LOCALITIES, detect_localities
+    if slug not in LOCALITIES:
+        abort(404)
+    name = LOCALITIES[slug][0]
+    page = request.args.get('page', 1, type=int)
+    per_page = 15
+
+    all_articles = [a for a in load_articles(all_types=True)
+                    if not a.get('is_editorial') and slug in detect_localities(a)]
+    total = len(all_articles)
+    articles = all_articles[(page - 1) * per_page:page * per_page]
+
+    return render_template(
+        'category.html',
+        articles=articles,
+        category=None,
+        category_name=f"Știri {name}",
+        page_intro=f"Ultimele știri din {name} și împrejurimi: administrație, comunitate, școli, sport și anunțuri utile.",
+        page=page,
+        total_pages=(total + per_page - 1) // per_page,
+        total=total,
+        categories=CATEGORIES,
+        localities={k: v[0] for k, v in LOCALITIES.items()},
+    )
+
+
+@app.route('/utile')
+def utile():
+    """Informații practice: întreruperi, programe, termene, restricții (ultimele 30 de zile)."""
+    from utils.localities import LOCALITIES, is_service_article, is_recent
+    page = request.args.get('page', 1, type=int)
+    per_page = 15
+
+    all_articles = [a for a in load_articles(all_types=True)
+                    if not a.get('is_editorial') and a.get('type', 'local') != 'national'
+                    and is_recent(a, 30) and is_service_article(a)]
+    total = len(all_articles)
+    articles = all_articles[(page - 1) * per_page:page * per_page]
+
+    return render_template(
+        'category.html',
+        articles=articles,
+        category=None,
+        category_name="Informații utile Brașov",
+        page_intro=("Întreruperi de apă și curent, restricții de trafic, programe, termene și alte anunțuri "
+                    "practice din Brașov și împrejurimi, din ultimele 30 de zile. "
+                    "În caz de urgență sunați la 112."),
+        page=page,
+        total_pages=(total + per_page - 1) // per_page,
+        total=total,
+        categories=CATEGORIES,
+        localities={k: v[0] for k, v in LOCALITIES.items()},
     )
 
 
@@ -1147,13 +1258,21 @@ def admin_dashboard():
         for i in range(6, -1, -1):
             day = (today_dt - timedelta(days=i)).strftime('%Y-%m-%d')
             day_data = _read_analytics(ANALYTICS_DIR / f'{day}.json', day)
-            analytics_week.append({'date': day, 'views': day_data.get('total_views', 0)})
+            # None pentru zilele de dinainte de numărarea vizitatorilor unici
+            analytics_week.append({'date': day, 'views': day_data.get('total_views', 0),
+                                   'visitors': day_data.get('unique_visitors')})
     except Exception as e:
         print(f"Error loading analytics: {e}")
 
     # Compute top referrers, pages, UTM data
     views_today = analytics_today.get('total_views', 0)
     views_yesterday = analytics_yesterday.get('total_views', 0)
+    visitors_today = analytics_today.get('unique_visitors')
+    visitors_yesterday = analytics_yesterday.get('unique_visitors')
+    bots_today = analytics_today.get('bot_views', 0)
+    week_views = sum(d['views'] for d in analytics_week)
+    week_visitors = sum(d['visitors'] or 0 for d in analytics_week)
+    week_visitors_complete = all(d['visitors'] is not None for d in analytics_week)
 
     top_referrers = sorted(
         analytics_today.get('referrers', {}).items(),
@@ -1189,6 +1308,12 @@ def admin_dashboard():
         categories=CATEGORIES,
         views_today=views_today,
         views_yesterday=views_yesterday,
+        visitors_today=visitors_today,
+        visitors_yesterday=visitors_yesterday,
+        bots_today=bots_today,
+        week_views=week_views,
+        week_visitors=week_visitors,
+        week_visitors_complete=week_visitors_complete,
         top_referrer_name=top_referrer_name,
         top_referrers=top_referrers,
         top_pages=top_pages,
@@ -1519,9 +1644,10 @@ def admin_process():
     if api_key:
         try:
             from ai.rewriter import ArticleRewriter
+            from config.models import get_article_model
             rewriter = ArticleRewriter(
                 api_key=api_key,
-                model=os.environ.get('CLAUDE_MODEL', 'claude-sonnet-5-5'),
+                model=get_article_model(),
             )
         except Exception as e:
             print(f"Could not initialize AI rewriter: {e}")
@@ -1679,9 +1805,10 @@ def admin_reprocess(processed_filename):
 
     try:
         from ai.rewriter import ArticleRewriter
+        from config.models import get_article_model
         rewriter = ArticleRewriter(
             api_key=api_key,
-            model=os.environ.get('CLAUDE_MODEL', 'claude-sonnet-5-5'),
+            model=get_article_model(),
         )
         result = rewriter.rewrite_article(raw)
         if result:
@@ -1760,10 +1887,11 @@ def admin_api_suggest_keywords():
     if api_key and title:
         try:
             import anthropic
+            from config.models import get_article_model
             client = anthropic.Anthropic(api_key=api_key)
             prompt = f"Genereaza 8 cuvinte cheie SEO relevante pentru acest articol romanesc. Returneaza DOAR cuvintele cheie separate prin virgula, fara numerotare.\n\nTitlu: {title}\nContinut: {content[:500]}"
             response = client.messages.create(
-                model=os.environ.get('CLAUDE_MODEL', 'claude-sonnet-5-5'),
+                model=get_article_model(),
                 max_tokens=2000,
                 output_config={"effort": "low"},
                 messages=[{"role": "user", "content": prompt}]
@@ -2488,6 +2616,9 @@ def _sitemap_page_entries():
     paths = ['/', '/local', '/national', '/editoriale', '/afaceri-brasov', '/afaceri-brasov/licitatii', '/afaceri-brasov/primaria-brasov', '/afaceri-brasov/imobiliare', '/sport-brasov', '/despre', '/politica-editoriala',
              '/surse', '/confidentialitate', '/termeni', '/contact']
     paths += [f'/categorie/{c}' for c in CATEGORIES]
+    paths.append('/utile')
+    from utils.localities import LOCALITIES
+    paths += [f'/localitate/{slug}' for slug in LOCALITIES]
     entries = [{'loc': SITEMAP_BASE + p, 'lastmod': today} for p in paths]
     try:
         entries += business_web.locality_sitemap_entries()

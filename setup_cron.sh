@@ -3,6 +3,7 @@
 # Joburi programate:
 #   06:00 - Scrape + 5 articole locale (dimineața)
 #   14:00 - Scrape + 5 articole locale (după-amiaza)
+#   08:00, 17:00 - Reporter comunicate oficiale (ai/press_reporter.py)
 #   22:00 - Editoriale zilnice (3 editoriale: național, internațional, tematic)
 #   03:30 - Arhivare articole brute (zilnic)
 #   04:30 - Audit SEO (duminica)
@@ -66,6 +67,9 @@ crontab -l 2>/dev/null | grep -v -e "sources.ajofm" -e "sources.brasovcity" -e "
 # Dupa-amiaza 14:00 - Scrape + 5 articole locale
 0 14 * * * cd $APP_DIR && ${ENV_LOAD}$VENV_PYTHON $PIPELINE full >> $LOG_DIR/cron_afternoon.log 2>&1
 
+# 08:00 si 17:00 - Reporter comunicate oficiale (ai/press_reporter.py): Primărie, CJ, IPJ, ISU, Prefectură, ISJ
+0 8,17 * * * cd $APP_DIR && ${ENV_LOAD}timeout 900 $VENV_PYTHON $PIPELINE report >> $LOG_DIR/cron_press_reporter.log 2>&1
+
 # Seara 22:00 - Editoriale zilnice (ciorne pentru editor)
 0 22 * * * cd $APP_DIR && ${ENV_LOAD}$VENV_PYTHON $PIPELINE editorial >> $LOG_DIR/cron_editorial.log 2>&1
 
@@ -83,13 +87,15 @@ echo "Program zilnic KronPapir.ro:"
 echo "  05:40, 13:40 - Locuri de muncă AJOFM Brașov"
 echo "  06:00 - Scrape + 5 articole locale rescrise AI"
 echo "  14:00 - Scrape + 5 articole locale rescrise AI"
+echo "  08:00 - Reporter: meteo + pana la 5 stiri originale din comunicate oficiale"
+echo "  17:00 - Reporter: pana la 5 stiri originale din comunicate oficiale"
 echo "  22:00 - 3 editoriale: national + international + tematic"
 echo "  03:30 - Arhivare articole brute vechi"
 echo "  04:30 - Audit SEO (doar duminica)"
 echo "  05:00 - PageSpeed Insights (doar duminica)"
 echo ""
 echo "Total zilnic: ~10 articole locale + 3 editoriale = 13 articole/zi"
-echo "Cost estimat: ~0.05-0.10 USD/zi (Claude Haiku)"
+echo "Modele: Sonnet 5.5 (știri) + Opus 5.5 (editoriale) — vezi CLAUDE_MODEL / CLAUDE_EDITORIAL_MODEL în .env"
 echo ""
 echo "Verifica cu: crontab -l"
 echo ""

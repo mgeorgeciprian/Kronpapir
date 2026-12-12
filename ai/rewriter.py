@@ -87,6 +87,7 @@ class ArticleRewriter:
         api_key: Optional[str] = None,
         model: str = "claude-sonnet-5-5",
         rate_limit_delay: float = 1.0,
+        editorial_model: Optional[str] = None,
     ):
         """
         Inițializează rewriterul.
@@ -97,6 +98,7 @@ class ArticleRewriter:
             rate_limit_delay: Delay în secunde între API calls
         """
         self.model = model
+        self.editorial_model = editorial_model or model
         self.rate_limit_delay = rate_limit_delay
         self.last_api_call = 0
 
@@ -486,6 +488,7 @@ Returnează DOAR un obiect JSON valid (fără markdown, fără ```):
                 'date': raw_article.get('date') or raw_article.get('published') or datetime.now().isoformat(),
                 'author': 'Redacția KronPapir',
                 'processed': True,
+                'ai_generated': True,
             }
 
             # Fallback 1: extract og:image from original HTML

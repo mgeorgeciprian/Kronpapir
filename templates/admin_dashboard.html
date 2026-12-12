@@ -47,33 +47,46 @@
   <!-- Analytics Stats -->
   <div class="dashboard-stats">
     <div class="stat-card" style="background: linear-gradient(135deg, #1a3a5c 0%, #2d5a8c 100%);">
-      <div class="stat-number">{{ views_today }}</div>
-      <div class="stat-label">Vizite Azi</div>
+      <div class="stat-number">{{ visitors_today if visitors_today is not none else '-' }}</div>
+      <div class="stat-label">Vizitatori Unici Azi</div>
+      <div class="stat-sub">{{ views_today }} afișări pagini</div>
     </div>
     <div class="stat-card" style="background: linear-gradient(135deg, #3a1a5c 0%, #5a2d8c 100%);">
-      <div class="stat-number">{{ views_yesterday }}</div>
-      <div class="stat-label">Vizite Ieri</div>
+      <div class="stat-number">{{ visitors_yesterday if visitors_yesterday is not none else '-' }}</div>
+      <div class="stat-label">Vizitatori Unici Ieri</div>
+      <div class="stat-sub">{{ views_yesterday }} afișări pagini</div>
     </div>
     <div class="stat-card" style="background: linear-gradient(135deg, #5c3a1a 0%, #8c5a2d 100%);">
       <div class="stat-number" style="font-size: 1.4rem;">{{ top_referrer_name }}</div>
       <div class="stat-label">Sursa #1 Azi</div>
+    </div>
+    <div class="stat-card" style="background: linear-gradient(135deg, #444 0%, #666 100%);">
+      <div class="stat-number">{{ bots_today }}</div>
+      <div class="stat-label">Roboți Filtrați Azi</div>
+      <div class="stat-sub">nu sunt incluși în vizite</div>
     </div>
   </div>
 
   <!-- Weekly Sparkline -->
   {% if analytics_week %}
   <div class="dashboard-section">
-    <h2>Vizite - Ultimele 7 Zile</h2>
+    <h2>Ultimele 7 Zile</h2>
+    <p class="week-summary">
+      <strong>{{ week_views }}</strong> afișări pagini
+      · <strong>{{ week_visitors }}</strong> vizitatori unici (suma zilnică){% if not week_visitors_complete %}*{% endif %}
+    </p>
     <div class="sparkline-container">
       {% set max_views = analytics_week|map(attribute='views')|max if analytics_week else 1 %}
       {% for day in analytics_week %}
       <div class="sparkline-bar-wrapper">
         <div class="sparkline-value">{{ day.views }}</div>
+        <div class="sparkline-visitors">{{ day.visitors if day.visitors is not none else '-' }} unici</div>
         <div class="sparkline-bar" style="height: {{ (day.views / (max_views if max_views > 0 else 1) * 120)|int }}px;"></div>
         <div class="sparkline-label">{{ day.date[5:] }}</div>
       </div>
       {% endfor %}
     </div>
+    <p class="sparkline-legend">Bară = afișări pagini · „unici” = vizitatori unici în ziua respectivă{% if not week_visitors_complete %} · * zilele marcate „-” sunt dinaintea numărării vizitatorilor unici{% endif %}</p>
   </div>
   {% endif %}
 
@@ -84,7 +97,7 @@
       <h2>Surse Trafic (Azi)</h2>
       {% if top_referrers %}
       <table class="analytics-table">
-        <thead><tr><th>Sursa</th><th>Vizite</th><th>%</th></tr></thead>
+        <thead><tr><th>Sursa</th><th>Afișări</th><th>%</th></tr></thead>
         <tbody>
           {% for ref, count in top_referrers %}
           <tr>
@@ -105,7 +118,7 @@
       <h2>Pagini Populare (Azi)</h2>
       {% if top_pages %}
       <table class="analytics-table">
-        <thead><tr><th>Pagina</th><th>Vizite</th></tr></thead>
+        <thead><tr><th>Pagina</th><th>Afișări</th></tr></thead>
         <tbody>
           {% for page, count in top_pages %}
           <tr>
@@ -466,6 +479,29 @@
 .analytics-table td {
   padding: var(--space-sm) var(--space-md);
   border-bottom: 1px solid #f0f0f0;
+  color: #333;
+}
+
+.stat-sub {
+  font-size: 0.8rem;
+  opacity: 0.8;
+  margin-top: 4px;
+}
+
+.week-summary {
+  color: #333;
+  margin: 0 0 var(--space-sm);
+}
+
+.sparkline-visitors {
+  font-size: 0.7rem;
+  color: #2d5a8c;
+}
+
+.sparkline-legend {
+  font-size: 0.75rem;
+  color: #777;
+  margin: var(--space-sm) 0 0;
 }
 
 .analytics-table tr:hover td {

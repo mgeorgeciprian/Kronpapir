@@ -2,8 +2,9 @@
 KronPapir - Agent Editorial Dedicat
 Scrie editoriale zilnice: național, internațional, tematic
 
-Editorialele Redacției KronPapir — voce analitică, perspectivă locală,
-conectează evenimentele mari la viața brașovenilor.
+Editorialele sunt semnate "Redacția KronPapir" și marcate ca generate cu AI
+(ai_generated=True): voce analitică, perspectivă locală, conectează
+evenimentele mari la viața brașovenilor.
 """
 
 import os
@@ -52,11 +53,11 @@ REGULI DE ADEVĂR:
 - Opiniile sunt argumentate din faptele primite și se formulează ca opinii, nu ca fapte.
 - Analizezi echilibrat, fără partizanat; conectezi știrile mari cu impactul lor asupra vieții din Brașov doar acolo unde legătura reiese din fapte.
 
-STILUL TĂU:
+STILUL:
 - Deschizi cu un paragraf puternic care captează atenția
 - Analizezi, nu doar rezumi — oferi CONTEXT și PERSPECTIVĂ
 - Conectezi știrile între ele pentru a arăta imaginea de ansamblu
-- Închei mereu cu o reflecție sau o întrebare care lasă cititorul să gândească
+- Închei cu o reflecție sau o întrebare care lasă cititorul să gândească
 - Ton: profesional dar cald, accesibil dar inteligent
 - NU folosești clișee jurnalistice ("rămâne de văzut", "timpul va decide")
 - Nu adaugi nicio semnătură la final; semnătura o pune sistemul.
@@ -116,7 +117,7 @@ class EditorialAgent:
     def __init__(
         self,
         api_key: Optional[str] = None,
-        model: str = "claude-sonnet-5-5",
+        model: str = "claude-opus-5-5",
         rate_limit_delay: float = 1.5,
     ):
         self.model = model
@@ -278,6 +279,7 @@ class EditorialAgent:
             'date': datetime.now().isoformat(),
             'publish_date': tomorrow,
             'author': 'Redacția KronPapir',
+            'ai_generated': True,
             'processed': True,
             'is_editorial': True,
             'editorial_type': editorial_type,

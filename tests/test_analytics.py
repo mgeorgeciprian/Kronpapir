@@ -38,13 +38,34 @@ def test_only_existing_pages_from_people_are_counted(tmp_path, monkeypatch):
     monkeypatch.setattr(webapp, "ANALYTICS_DIR", tmp_path)
     seen = []
     monkeypatch.setattr(webapp, "record_view", lambda v, today=None: seen.append(v["path"]))
+    bots = []
+    monkeypatch.setattr(webapp, "record_bot_view", lambda today=None: bots.append(1))
     c = webapp.app.test_client()
-    browser = {"User-Agent": "Mozilla/5.0 Firefox/130"}
+    browser = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/130", "Accept-Language": "ro-RO,ro;q=0.9"}
     c.get("/.env", headers=browser)
     c.get("/robots.txt", headers=browser)
     c.get("/politica-editoriala", headers={"User-Agent": "GPTBot/1.2"})
+    # fără Accept-Language: script, nu browser
+    c.get("/politica-editoriala", headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/130"})
+    c.get("/politica-editoriala", headers={**browser, "Sec-Purpose": "prefetch"})
     c.get("/politica-editoriala", headers=browser)
     assert seen == ["/politica-editoriala"]
+    assert len(bots) == 2
+
+
+def test_unique_visitors_and_bot_views(tmp_path, monkeypatch):
+    monkeypatch.setattr(webapp, "ANALYTICS_DIR", tmp_path)
+    c = webapp.app.test_client()
+    a = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/130", "Accept-Language": "ro"}
+    b = {"User-Agent": "Mozilla/5.0 (Macintosh) Safari/605.1.15 Version/18", "Accept-Language": "ro"}
+    for h in (a, a, b):
+        c.get("/politica-editoriala", headers=h)
+    c.get("/politica-editoriala", headers={"User-Agent": "GPTBot/1.2"})
+    day = json.loads(next(tmp_path.glob("*.json")).read_text(encoding="utf-8"))
+    assert day["total_views"] == 3
+    assert day["unique_visitors"] == 2
+    assert day["bot_views"] == 1
+    assert "visitor" not in day["views"][-1]  # id-ul anonim nu intră în jurnalul de vizite
 
 
 def test_ads_txt_only_with_real_publisher_id(monkeypatch):
