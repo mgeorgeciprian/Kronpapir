@@ -1,5 +1,8 @@
-# Environment
+# Environment și secrete
 .env
+.env.*
+!.env.example
+*.key
 venv/
 .venv/
 
@@ -38,3 +41,12 @@ Thumbs.db
 data/seo/
 data/avarii/
 data/iarna/
+
+# Date de rulare: tot ce e în data/, în afară de harta statică
+data/*
+!data/geo/
+social/posting_history.json
+
+# Copii de siguranță
+backups/
+*.bundle
