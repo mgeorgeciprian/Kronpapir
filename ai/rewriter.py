@@ -626,7 +626,7 @@ Returnează DOAR un obiect JSON valid (fără markdown, fără ```):
 }}"""
 
         try:
-            rewritten = self._request_json(prompt, EDITORIAL_SCHEMA, model=self.editorial_model)
+            rewritten = self._request_json(prompt, EDITORIAL_SCHEMA, model=getattr(self, "editorial_model", None))
             if rewritten is None:
                 logger.error("❌ Editorial fără JSON valid după retry")
                 return None
