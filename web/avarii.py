@@ -6,6 +6,7 @@ Pagini: hub-ul `/avarii-brasov` și câte o pagină pentru fiecare dintre cele 5
 Afișăm doar ce publică sursele, cu link la anunțul oficial; ce lipsește nu apare.
 """
 import json
+import re
 import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -156,11 +157,40 @@ def place_title(item, names=None):
     return (loc.title() if loc.isupper() else loc) or None
 
 
+_STREET_TYPES = {"ALEEA": "Aleea", "BULEVARDUL": "Bulevardul", "CALEA": "Calea", "PIATA": "Piața",
+                 "PIAȚA": "Piața", "PIAŢA": "Piața", "SOSEAUA": "Șoseaua", "ȘOSEAUA": "Șoseaua",
+                 "ŞOSEAUA": "Șoseaua"}
+_DOUBLE_TYPE = re.compile(r"\b(?:Strada|Str\.)\s*:?\s+(" + "|".join(_STREET_TYPES) + r")\b\s*", re.IGNORECASE)
+_WORD = re.compile(r"[^\W\d_]+")
+_ROMAN = re.compile(r"^[IVX]{1,4}$")
+_SMALL = {"de", "lui", "din", "la", "cu", "sub", "și", "si", "cel", "cea"}
+
+
+def street_name(text):
+    """Numele străzii pentru afișare: Title Case cu diacriticele păstrate, fără tipul dublat.
+
+    „Strada ARGINTULUI 1-13" -> „Strada Argintului 1-13"; „Strada ALEEA CORNISEI" -> „Aleea Cornisei".
+    Schimbă doar cuvintele scrise integral cu majuscule (cifrele romane rămân); datele salvate nu se ating.
+    """
+    text = _DOUBLE_TYPE.sub(lambda m: _STREET_TYPES[m.group(1).upper()] + " ", text or "")
+    first = [True]
+
+    def word(m):
+        w = m.group(0)
+        is_first, first[0] = first[0], False
+        if not (len(w) > 1 and w.isupper()) or _ROMAN.match(w):
+            return w
+        low = w.lower()
+        return low if not is_first and low in _SMALL else w[0] + w[1:].lower()
+
+    return _WORD.sub(word, text)
+
+
 def lines(item):
-    """Străzile sau adresele, cum le publică sursa; la lista zilnică Apa Brașov, și lucrarea."""
+    """Străzile sau adresele, cum le publică sursa (formatate pentru afișare); la lista Apa Brașov, și lucrarea."""
     if item.get("lucrari"):
-        return [f"{a}: {w[:1].lower() + w[1:]}" for a, w in item["lucrari"]]
-    return list(item.get("strazi") or [])
+        return [f"{street_name(a)}: {w[:1].lower() + w[1:]}" for a, w in item["lucrari"]]
+    return [street_name(s) for s in item.get("strazi") or []]
 
 
 def fmt_ts(raw):

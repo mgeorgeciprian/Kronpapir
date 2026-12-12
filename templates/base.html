@@ -134,15 +134,16 @@
     #info-bar strong { display: inline-block; text-align: left; font-variant-numeric: tabular-nums; }
     #eur-rate, #usd-rate, #gbp-rate { min-width: 6ch; }
     #info-date { display: inline-block; min-width: 27ch; }
+    @media (max-width: 640px) { #info-bar .ib-more { display: none; } }
   </style>
   <div id="info-bar" style="background-color: #1a1a2e; color: #ccc; font-size: 0.78rem; padding: 4px 0; border-bottom: 1px solid #333;">
     <div class="container" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
-      <div style="display: flex; gap: 12px; align-items: center;">
+      <div style="display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; min-width: 0;">
         <span>📅 <span id="info-date"></span></span>
         <span style="color: #666;">|</span>
         <span>💶 EUR: <strong id="eur-rate" style="color: #C9A84C;">--</strong> RON</span>
-        <span>💵 USD: <strong id="usd-rate" style="color: #C9A84C;">--</strong> RON</span>
-        <span>💷 GBP: <strong id="gbp-rate" style="color: #C9A84C;">--</strong> RON</span>
+        <span class="ib-more">💵 USD: <strong id="usd-rate" style="color: #C9A84C;">--</strong> RON</span>
+        <span class="ib-more">💷 GBP: <strong id="gbp-rate" style="color: #C9A84C;">--</strong> RON</span>
       </div>
       <div style="display: flex; gap: 12px; align-items: center;">
         {% if meteo and meteo.now %}<span>🌡️ Brașov: <strong id="info-temp" style="color: #fff;">{{ meteo.now.temp }}°C</strong></span>{% endif %}
@@ -328,25 +329,22 @@
     {% endif %}
 
     <!-- Main Navigation -->
-    <nav class="main-nav">
-      <ul class="nav-links">
-        <li><a href="/" class="{% if request.path == '/' %}active{% endif %}">Acasă</a></li>
-        <li><a href="/local" class="{% if request.path.startswith('/local') %}active{% endif %}">Știri Locale</a></li>
-        <li><a href="/national" class="{% if request.path.startswith('/national') %}active{% endif %}">Naționale</a></li>
-        <li><a href="/editoriale" class="{% if request.path.startswith('/editoriale') %}active{% endif %}">Editoriale</a></li>
-        <li><a href="/locuri-de-munca-brasov" class="{% if request.path.startswith('/locuri-de-munca') %}active{% endif %}">Locuri de muncă</a></li>
-        <li><a href="/avarii-brasov" class="{% if request.path.startswith('/avarii-brasov') %}active{% endif %}">Avarii</a></li>
-        <li><a href="/iarna-brasov" class="{% if request.path.startswith('/iarna-brasov') %}active{% endif %}">Iarna</a></li>
-        <li><a href="/vremea-brasov" class="{% if request.path.startswith('/vremea-brasov') %}active{% endif %}">Vremea</a></li>
-        <li><a href="/autobuze-brasov" class="{% if request.path.startswith('/autobuze-brasov') %}active{% endif %}">Autobuze</a></li>
-        <li><a href="/agenda-brasov" class="{% if request.path.startswith('/agenda-brasov') %}active{% endif %}">Agenda</a></li>
-        <li><a href="/sport-brasov" class="{% if request.path.startswith('/sport-brasov') %}active{% endif %}">Sport</a></li>
-        <li><a href="/educatie-brasov/bac" class="{% if request.path.startswith('/educatie-brasov') %}active{% endif %}">Educație</a></li>
-        <li><a href="/afaceri-brasov" class="{% if request.path.startswith('/afaceri-brasov') %}active{% endif %}">Afaceri</a></li>
-        <li><a href="/colaborator/inregistrare" class="{% if request.path.startswith('/colaborator') %}active{% endif %}">Colaboreaza</a></li>
+    {% set path = request.path %}
+    {% set in_stiri = path.startswith('/local') and not path.startswith('/localitate') or path.startswith('/national') or path.startswith('/editoriale') or path.startswith('/categorie') %}
+    {% set in_utile = path.startswith('/utile') or path.startswith('/agenda-brasov') or path.startswith('/locuri-de-munca') or path.startswith('/iarna-brasov') or path.startswith('/sport-brasov') or path.startswith('/educatie-brasov') or path.startswith('/afaceri-brasov') %}
+    <nav class="main-nav" id="main-nav" aria-label="Meniu principal">
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="nav-links">
+        <span class="nav-toggle-icon" aria-hidden="true">☰</span> Meniu
+      </button>
+      <ul class="nav-links" id="nav-links">
+        <li><a href="/" class="{% if path == '/' %}active{% endif %}">Acasă</a></li>
         <li class="dropdown">
-          <a href="#">Categorii ▼</a>
+          <button type="button" class="dd-btn {% if in_stiri %}active{% endif %}" aria-expanded="false">Știri</button>
           <ul class="dropdown-menu">
+            <li><a href="/local">Știri locale</a></li>
+            <li><a href="/national">Naționale</a></li>
+            <li><a href="/editoriale">Editoriale</a></li>
+            <li class="dd-label" aria-hidden="true">Categorii</li>
             <li><a href="/categorie/politica">Politică</a></li>
             <li><a href="/categorie/economie">Economie</a></li>
             <li><a href="/categorie/cultura">Cultură</a></li>
@@ -357,8 +355,23 @@
             <li><a href="/categorie/tehnologie">Tehnologie</a></li>
           </ul>
         </li>
+        <li><a href="/avarii-brasov" class="{% if path.startswith('/avarii-brasov') %}active{% endif %}">Avarii</a></li>
+        <li><a href="/vremea-brasov" class="{% if path.startswith('/vremea-brasov') %}active{% endif %}">Vremea</a></li>
+        <li><a href="/autobuze-brasov" class="{% if path.startswith('/autobuze-brasov') %}active{% endif %}">Autobuze</a></li>
         <li class="dropdown">
-          <a href="#" class="{% if request.path.startswith('/localitate') %}active{% endif %}">Localități ▼</a>
+          <button type="button" class="dd-btn {% if in_utile %}active{% endif %}" aria-expanded="false">Utile</button>
+          <ul class="dropdown-menu">
+            <li><a href="/agenda-brasov">Agenda</a></li>
+            <li><a href="/locuri-de-munca-brasov">Locuri de muncă</a></li>
+            <li><a href="/iarna-brasov">Iarna în Brașov</a></li>
+            <li><a href="/sport-brasov">Sport</a></li>
+            <li><a href="/educatie-brasov/bac">Educație</a></li>
+            <li><a href="/afaceri-brasov">Afaceri</a></li>
+            <li><a href="/utile">Toate informațiile utile</a></li>
+          </ul>
+        </li>
+        <li class="dropdown">
+          <button type="button" class="dd-btn {% if path.startswith('/localitate') %}active{% endif %}" aria-expanded="false">Localități</button>
           <ul class="dropdown-menu">
             <li><a href="/localitate/sacele">Săcele</a></li>
             <li><a href="/localitate/tarlungeni">Tărlungeni</a></li>
@@ -373,10 +386,48 @@
             <li><a href="/localitate/fagaras">Făgăraș</a></li>
           </ul>
         </li>
-        <li><a href="/utile" class="{% if request.path.startswith('/utile') %}active{% endif %}">Utile</a></li>
-        <li><a href="/despre">Despre</a></li>
+        <li class="dropdown dropdown-end">
+          <button type="button" class="dd-btn {% if path.startswith('/despre') or path.startswith('/colaborator') %}active{% endif %}" aria-expanded="false">Despre</button>
+          <ul class="dropdown-menu">
+            <li><a href="/despre">Despre KronPapir</a></li>
+            <li><a href="/colaborator/inregistrare">Colaborează</a></li>
+          </ul>
+        </li>
       </ul>
     </nav>
+    <script>
+    (function () {
+      var nav = document.getElementById('main-nav');
+      if (!nav) return;
+      var toggle = nav.querySelector('.nav-toggle');
+      function closeAll(except) {
+        nav.querySelectorAll('.dropdown.open').forEach(function (li) {
+          if (li !== except) { li.classList.remove('open'); li.querySelector('.dd-btn').setAttribute('aria-expanded', 'false'); }
+        });
+      }
+      toggle.addEventListener('click', function () {
+        var open = nav.classList.toggle('open');
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (!open) closeAll();
+      });
+      nav.querySelectorAll('.dd-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var li = btn.parentNode, open = !li.classList.contains('open');
+          closeAll(li);
+          li.classList.toggle('open', open);
+          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+      });
+      document.addEventListener('click', function (e) { if (!nav.contains(e.target)) closeAll(); });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+          var openLi = nav.querySelector('.dropdown.open');
+          closeAll();
+          if (openLi) openLi.querySelector('.dd-btn').focus();
+        }
+      });
+    })();
+    </script>
   </header>
 
   {% if contributor_logged_in %}

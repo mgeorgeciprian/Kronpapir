@@ -398,7 +398,7 @@ def test_hub_lists_active_grouped_with_sources(client):
     r = c.get("/avarii-brasov")
     html = r.get_data(as_text=True)
     assert r.status_code == 200 and robots(html).startswith("index")
-    assert "Săcele" in html and "Strada OITUZ" in html and "mâine" in html
+    assert "Săcele" in html and "Strada Oituz" in html and "mâine" in html
     assert "Bod" in html and "ACUM" in html and "Spărtură conductă".lower() in html
     assert "AEROPORTULUI" not in html  # s-a terminat acum o oră
     assert 'href="https://www.apabrasov.ro/avarie/bod/"' in html
@@ -436,3 +436,35 @@ def test_when_text():
     assert web_av.when_text({"start": "2026-12-11T09:00", "end": "2026-12-11T15:00"}, now) == "vineri, 11 decembrie, 09:00–15:00"
     assert web_av.when_text({"start": "2026-12-09T11:00"}, now) == "azi, de la 11:00; ora de final nu e anunțată"
     assert web_av.when_text({"start": None, "reported": "2026-12-09T10:42"}, now).startswith("anunțată azi, la 10:42")
+
+
+# ---------- numele străzilor la afișare ----------
+
+@pytest.mark.parametrize("raw, shown", [
+    ("Strada ARGINTULUI 1-13", "Strada Argintului 1-13"),
+    ("Strada ALEEA CORNISEI", "Aleea Cornisei"),
+    ("Strada BULEVARDUL EROILOR 5", "Bulevardul Eroilor 5"),
+    ("Strada CALEA FAGARASULUI", "Calea Fagarasului"),
+    ("Strada PIAȚA SFATULUI", "Piața Sfatului"),
+    ("Str. SOSEAUA CRISTIANULUI", "Șoseaua Cristianului"),
+    ("Strada ȘTEFAN CEL MARE", "Strada Ștefan cel Mare"),
+    ("Strada LUNCA LUI PAVEL", "Strada Lunca lui Pavel"),
+    ("Strada CAROL I", "Strada Carol I"),
+    ("Strada IOAN V. SOCEC 77-109, 30-88", "Strada Ioan V. Socec 77-109, 30-88"),
+    ("Strada SAINT-EXUPERY", "Strada Saint-Exupery"),
+    ("Loc: TARLUNGENI, Strada: HARMANULUI", "Loc: Tarlungeni, Strada: Harmanului"),
+    ("Str. Aurel Vlaicu nr. 72", "Str. Aurel Vlaicu nr. 72"),   # deja scris corect: neatins
+    ("Școlii", "Școlii"),
+])
+def test_street_name_for_display(raw, shown):
+    from web.avarii import street_name
+    assert street_name(raw) == shown
+
+
+def test_lines_format_streets_but_leave_item_unchanged():
+    from web.avarii import lines
+    item = {"strazi": ["Strada ALEEA CORNISEI", "Strada ARGINTULUI 1-13"]}
+    assert lines(item) == ["Aleea Cornisei", "Strada Argintului 1-13"]
+    assert item["strazi"] == ["Strada ALEEA CORNISEI", "Strada ARGINTULUI 1-13"]
+    work = {"lucrari": [["Strada NICOVALEI 3", "Remediere avarie conductă"]]}
+    assert lines(work) == ["Strada Nicovalei 3: remediere avarie conductă"]

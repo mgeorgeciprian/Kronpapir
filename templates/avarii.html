@@ -32,8 +32,9 @@
   .av-chip.now { background: #b3261e; color: #fff; }
   .av-chip.acc { background: #fde7d9; color: #7a3300; }
   .av-meta { display: block; font-size: .88rem; color: var(--text-secondary); margin-top: 3px; }
-  .av-streets { margin: 4px 0 0; padding-left: 18px; font-size: .92rem; columns: 2 220px; }
-  .av-streets li { break-inside: avoid; }
+  .av-streets { margin: 4px 0 0; padding-left: 18px; font-size: .92rem; columns: 2; column-gap: 28px; max-width: 100%; }
+  .av-streets li { break-inside: avoid; overflow-wrap: anywhere; min-width: 0; }
+  @media (max-width: 639px) { .av-streets { columns: 1; } }
   .av-src { font-size: .85rem; }
   .av-src a { color: var(--primary); }
   .av-empty { font-size: .95rem; color: var(--text-secondary); }
