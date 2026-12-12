@@ -75,7 +75,7 @@ sources:
     drafts: true
     enabled: true
 
-  # Oprit 2026-12-12: isubv.ro nu mai există (DNS). TODO: adresa nouă a ISU Brașov.
+  # Oprit 2026-12-12: isubv.ro nu mai există (DNS). TODO: adresa nouă a ISU Brașov (igsu.ro/brasov e doar pagina IGSU națională).
   - id: isu-brasov
     name: "ISU Brașov"
     list_url: "https://www.isubv.ro/"
@@ -99,6 +99,55 @@ sources:
     name: "Inspectoratul Școlar Județean Brașov"
     list_url: "https://www.isjbrasov.ro/?view=featured"
     link_pattern: "^/index.php/(82-noutati|83-media/presa-1)/\\d+-"
+    sort_by_id: true
+    autodiscovery: false
+    category: "cultura"
+    enabled: true
+
+  # --- adăugate 2026-12-12 ---
+
+  # Salvamont Brașov: feed-ul are mai ales sfaturi (evergreen); intervențiile apar pe Facebook.
+  # max_age_days filtrează articolele vechi, deci scrie doar când publică ceva nou pe site.
+  - id: salvamont-brasov
+    name: "Salvamont Brașov"
+    list_url: "https://salvamontbrasov.ro/"
+    feed_url: "https://salvamontbrasov.ro/feed/"
+    category: "social"
+    enabled: true
+
+  # Crucea Roșie Brașov (crucearosiebrasov.ro): site static, fără știri — nu are ce citi. Știrile sunt pe Facebook.
+  # Jandarmeria Brașov (jandarmeriabrasov.ro): verificare anti-bot („Verifying your browser"), ca CJ — nu o ocolim.
+  # Ambulanța Brașov (ambulantabrasov.ro/site/): doar anunțuri de concursuri de angajare.
+
+  - id: dgaspc-brasov
+    name: "DGASPC Brașov"
+    list_url: "https://dgaspcbv.ro/"
+    feed_url: "https://dgaspcbv.ro/feed/"
+    category: "social"
+    enabled: true
+
+  # Feed-ul WordPress al DSP are doar „Hello world"; comunicatele sunt pe /comunicate-de-presa/.
+  # Categoria „sanatate" e sensibilă: articolele merg ca ciorne.
+  - id: dsp-brasov
+    name: "Direcția de Sănătate Publică Brașov"
+    list_url: "https://dspbv.ro/comunicate-de-presa/"
+    link_pattern: "^/comunicate-de-presa/[^/]+/?$"
+    autodiscovery: false
+    category: "sanatate"
+    enabled: true
+
+  # Rezultatele lunare ale controalelor ITM (muncă la negru, amenzi).
+  - id: itm-brasov
+    name: "Inspectoratul Teritorial de Muncă Brașov"
+    list_url: "https://www.itmbrasov.ro/ro/"
+    link_pattern: "^/ro/articole/show/[^/]+/?$"
+    category: "economie"
+    enabled: true
+
+  - id: unitbv
+    name: "Universitatea Transilvania din Brașov"
+    list_url: "https://unitbv.ro/"
+    link_pattern: "^/stiri-si-evenimente/176-stiri-si-evenimente/\\d+-"
     sort_by_id: true
     autodiscovery: false
     category: "cultura"

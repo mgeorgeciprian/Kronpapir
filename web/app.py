@@ -238,7 +238,8 @@ CATEGORIES = {
     'sport': 'Sport',
     'sanatate': 'Sănătate',
     'social': 'Social',
-    'mediu': 'Mediu'
+    'mediu': 'Mediu',
+    'tehnologie': 'Tehnologie'
 }
 
 # Article categories for admin panel
@@ -250,6 +251,7 @@ ARTICLE_CATEGORIES = [
     'social',
     'educatie',
     'sanatate',
+    'tehnologie',
     'evenimente',
     'accidente'
 ]

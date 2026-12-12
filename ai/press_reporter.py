@@ -89,7 +89,7 @@ Răspunde DOAR cu JSON valid:
   "meta_description": "150-160 caractere",
   "slug": "slug-fara-diacritice",
   "keywords": ["cuvant1", "cuvant2", "cuvant3", "cuvant4"],
-  "category": "politica|economie|cultura|sport|sanatate|social|mediu|local",
+  "category": "politica|economie|cultura|sport|sanatate|social|mediu|tehnologie|local",
   "service": true dacă știrea e o informație practică pentru cititori (întreruperi de apă/curent/gaz,
              restricții de trafic, program de funcționare, termene, înscrieri, taxe, avertizări), altfel false
 }}"""
@@ -370,6 +370,11 @@ class PrimarySourceFetcher:
             return None
 
         title = item.get("title") or (soup.title.get_text(strip=True) if soup.title else "")
+        if title.endswith(("…", "...")):
+            # listele scurtează titlurile (ex. ITM); titlul întreg e în og:title
+            og_title = soup.find("meta", property="og:title")
+            if og_title and og_title.get("content", "").strip():
+                title = og_title["content"].strip()
         og = soup.find("meta", property="og:image")
         return {
             "url": item["url"],
