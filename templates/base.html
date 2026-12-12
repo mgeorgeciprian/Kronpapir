@@ -137,7 +137,7 @@
   </style>
   <div id="info-bar" style="background-color: #1a1a2e; color: #ccc; font-size: 0.78rem; padding: 4px 0; border-bottom: 1px solid #333;">
     <div class="container" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;">
-      <div style="display: flex; gap: 12px; align-items: center;">
+      <div style="display: flex; flex-wrap: wrap; column-gap: 12px; row-gap: 2px; align-items: center;">
         <span>📅 <span id="info-date"></span></span>
         <span style="color: #666;">|</span>
         <span>💶 EUR: <strong id="eur-rate" style="color: #C9A84C;">--</strong> RON</span>
@@ -328,8 +328,11 @@
     {% endif %}
 
     <!-- Main Navigation -->
-    <nav class="main-nav">
-      <ul class="nav-links">
+    <nav class="main-nav" aria-label="Meniu principal">
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="nav-links">
+        <span aria-hidden="true">☰</span> Meniu
+      </button>
+      <ul class="nav-links" id="nav-links">
         <li><a href="/" class="{% if request.path == '/' %}active{% endif %}">Acasă</a></li>
         <li><a href="/local" class="{% if request.path.startswith('/local') %}active{% endif %}">Știri Locale</a></li>
         <li><a href="/national" class="{% if request.path.startswith('/national') %}active{% endif %}">Naționale</a></li>
@@ -343,9 +346,9 @@
         <li><a href="/sport-brasov" class="{% if request.path.startswith('/sport-brasov') %}active{% endif %}">Sport</a></li>
         <li><a href="/educatie-brasov/bac" class="{% if request.path.startswith('/educatie-brasov') %}active{% endif %}">Educație</a></li>
         <li><a href="/afaceri-brasov" class="{% if request.path.startswith('/afaceri-brasov') %}active{% endif %}">Afaceri</a></li>
-        <li><a href="/colaborator/inregistrare" class="{% if request.path.startswith('/colaborator') %}active{% endif %}">Colaboreaza</a></li>
+        <li><a href="/colaborator/inregistrare" class="{% if request.path.startswith('/colaborator') %}active{% endif %}">Colaborează</a></li>
         <li class="dropdown">
-          <a href="#">Categorii ▼</a>
+          <button type="button" class="dropdown-toggle" aria-expanded="false">Categorii <span aria-hidden="true">▾</span></button>
           <ul class="dropdown-menu">
             <li><a href="/categorie/politica">Politică</a></li>
             <li><a href="/categorie/economie">Economie</a></li>
@@ -358,7 +361,7 @@
           </ul>
         </li>
         <li class="dropdown">
-          <a href="#" class="{% if request.path.startswith('/localitate') %}active{% endif %}">Localități ▼</a>
+          <button type="button" class="dropdown-toggle{% if request.path.startswith('/localitate') %} active{% endif %}" aria-expanded="false">Localități <span aria-hidden="true">▾</span></button>
           <ul class="dropdown-menu">
             <li><a href="/localitate/sacele">Săcele</a></li>
             <li><a href="/localitate/tarlungeni">Tărlungeni</a></li>
@@ -377,6 +380,43 @@
         <li><a href="/despre">Despre</a></li>
       </ul>
     </nav>
+    <script>
+      (function () {
+        var nav = document.querySelector('nav.main-nav');
+        if (!nav) return;
+        var toggle = nav.querySelector('.nav-toggle');
+        toggle.addEventListener('click', function () {
+          var open = nav.classList.toggle('open');
+          toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        nav.querySelectorAll('.dropdown-toggle').forEach(function (btn) {
+          btn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var item = btn.parentElement;
+            var open = !item.classList.contains('open');
+            nav.querySelectorAll('.dropdown.open').forEach(function (d) {
+              d.classList.remove('open');
+              d.querySelector('.dropdown-toggle').setAttribute('aria-expanded', 'false');
+            });
+            if (open) { item.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); }
+          });
+        });
+        document.addEventListener('click', function (e) {
+          if (nav.contains(e.target)) return;
+          nav.querySelectorAll('.dropdown.open').forEach(function (d) {
+            d.classList.remove('open');
+            d.querySelector('.dropdown-toggle').setAttribute('aria-expanded', 'false');
+          });
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key !== 'Escape') return;
+          nav.querySelectorAll('.dropdown.open').forEach(function (d) {
+            d.classList.remove('open');
+            d.querySelector('.dropdown-toggle').setAttribute('aria-expanded', 'false');
+          });
+        });
+      })();
+    </script>
   </header>
 
   {% if contributor_logged_in %}
