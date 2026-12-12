@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 
-{% block title %}Știri Brașov - Ultimele Noutăți din Brașov și Județul Brașov | KronPapir{% endblock %}
+{% block title %}Știri Brașov azi: noutăți din Brașov și Covasna, joburi, licitații | KronPapir{% endblock %}
 
-{% block extra_css %}
-<meta name="description" content="Știri Brașov - cele mai recente știri locale din Brașov și județul Brașov. Politică, economie, sport, cultură, evenimente și editoriale din inima Transilvaniei.">
-<meta name="keywords" content="stiri brasov, știri brașov, noutăți brașov, știri locale brașov, stiri brasov azi, brasov stiri, stiri din brasov, ziar brasov, presa brasov">
+{% block meta_description %}
+<meta name="description" content="Știri Brașov azi: ce s-a întâmplat în Brașov și Covasna, locuri de muncă AJOFM, licitațiile primăriilor și hotărârile Consiliului Local, din surse oficiale, cu link la fiecare sursă.">
 {% endblock %}
+
 
 {% block og_tags %}
 <meta property="og:title" content="Știri Brașov - Ultimele Noutăți din Brașov | KronPapir">
@@ -58,6 +58,7 @@
 
 {% block content %}
 
+<h1 class="sr-only">Știri Brașov azi</h1>
 <div class="main-container">
   <!-- Main Content -->
   <div>
@@ -66,13 +67,13 @@
     <div class="hero">
       <article class="featured-article">
         <div class="featured-image">
-          <img src="{{ featured.image or url_for('static', filename='images/placeholders/' + (featured.category|default('local')) + '.svg') }}" alt="{{ featured.title }}" loading="lazy" onerror="this.src='{{ url_for('static', filename='images/placeholders/default.svg') }}'">
+          <img src="{{ featured|display_image or url_for('static', filename=featured|placeholder('local')) }}" alt="{{ featured.title }}" loading="lazy" onerror="this.src='{{ url_for('static', filename='images/placeholders/default.svg') }}'">
         </div>
         <div class="featured-content">
           {% if featured.category %}
           <span class="category-tag {{ featured.category }}">{{ featured.category }}</span>
           {% endif %}
-          <h1>{{ featured.title }}</h1>
+          <h2 class="featured-title">{{ featured.title }}</h2>
           <p class="excerpt">{{ featured.excerpt or featured.content[:150] + '...' }}</p>
           <div class="featured-meta">
             <span class="featured-meta-item">📅 {{ featured.date }}</span>
@@ -94,7 +95,7 @@
         {% for article in latest %}
         <article class="article-card">
           <div class="article-card-image">
-            <img src="{{ article.image or url_for('static', filename='images/placeholders/' + (article.category|default('default')) + '.svg') }}" alt="{{ article.title }}" loading="lazy" onerror="this.src='{{ url_for('static', filename='images/placeholders/default.svg') }}'">
+            <img src="{{ article|display_image or url_for('static', filename=article|placeholder('default')) }}" alt="{{ article.title }}" loading="lazy" onerror="this.src='{{ url_for('static', filename='images/placeholders/default.svg') }}'">
           </div>
           <div class="article-card-content">
             {% if article.category %}
@@ -215,7 +216,7 @@
         {% for article in most_read %}
         <article class="article-card">
           <div class="article-card-image">
-            <img src="{{ article.image or url_for('static', filename='images/placeholders/' + (article.category|default('default')) + '.svg') }}" alt="{{ article.title }}" loading="lazy" onerror="this.src='{{ url_for('static', filename='images/placeholders/default.svg') }}'">
+            <img src="{{ article|display_image or url_for('static', filename=article|placeholder('default')) }}" alt="{{ article.title }}" loading="lazy" onerror="this.src='{{ url_for('static', filename='images/placeholders/default.svg') }}'">
           </div>
           <div class="article-card-content">
             {% if article.category %}
@@ -240,6 +241,19 @@
 
   <!-- Sidebar -->
   <aside class="sidebar">
+    {% if primaria %}
+    <div class="sidebar-box pb-side">
+      <h3 class="sidebar-title">🏛️ Consiliul Local Brașov</h3>
+      <p class="pb-side-sub">Ce se decide acum, explicat din documentele oficiale.</p>
+      {% for d in primaria.docs %}
+      <article class="sidebar-article">
+        <h4><a href="{{ explanation_path(d.exp) if d.exp else primaria.path ~ '#' ~ d.id }}">{{ d.exp.explicatie.titlu_simplu if d.exp else d.title[:110] ~ ('…' if d.title|length > 110 else '') }}</a></h4>
+        <span class="date">{% if d.days_left is defined and d.kind == 'hcl' %}propuneri încă {{ d.days_left }} {{ 'zi' if d.days_left == 1 else 'zile' }}{% elif d.days_left is defined %}licitație · {{ d.days_left }} {{ 'zi' if d.days_left == 1 else 'zile' }} rămase{% elif 'dezbatere' in (d.status or '')|lower %}urmează votul{% else %}{{ d.status }}{% endif %}</span>
+      </article>
+      {% endfor %}
+      <a class="pb-side-more" href="{{ primaria.path }}">Toate hotărârile și licitațiile →</a>
+    </div>
+    {% endif %}
     <!-- Sidebar Ad or Articole Recomandate -->
     {% if adsense_enabled %}
     <!-- Sidebar Ad (300x250) -->

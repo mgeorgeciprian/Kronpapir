@@ -4,15 +4,19 @@ Brașov/Covasna Area
 """
 
 import hashlib
+import gzip
 import json
 import os
 import uuid
 import random
 import re
 import threading
+import time
 import urllib.request
 import urllib.parse
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from html import escape as html_escape
 from pathlib import Path
 from functools import wraps
@@ -23,12 +27,24 @@ try:
 except ImportError:  # pragma: no cover
     fcntl = None
 
-from flask import Flask, render_template, jsonify, request, abort, session, redirect, url_for, Response
+from flask import Flask, render_template, jsonify, request, abort, session, redirect, url_for, Response, send_from_directory
 from werkzeug.security import generate_password_hash, check_password_hash
+
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from editorial import presentation as pres  # noqa: E402
+from editorial import store as editorial_store  # noqa: E402
+from web import jobs as jobs_web  # noqa: E402
+from web import business as business_web  # noqa: E402
+from web import localities as localities_web  # noqa: E402
+from web import category_seo  # noqa: E402
+from web.job_topics import slugify as ascii_slug  # noqa: E402
 
 app = Flask(__name__, template_folder='../templates', static_folder='../static')
 app.config['JSON_SORT_KEYS'] = False
 app.secret_key = os.getenv('FLASK_SECRET_KEY', 'kronpapir-secret-key-change-this')
+
+_BUCHAREST = ZoneInfo('Europe/Bucharest')
 
 # Configuration
 BASE_DIR = Path(__file__).parent.parent
@@ -116,6 +132,30 @@ def get_contributor_by_id(cid):
     """Find a contributor by ID."""
     for c in load_contributors():
         if c.get('id') == cid:
+            return c
+    return None
+
+
+_CONTRIBUTOR_RESERVED = {'inregistrare', 'login', 'logout', 'panou', 'scrie', 'editeaza', 'sterge'}
+
+
+def contributor_slug(contributor, others=None):
+    """„Ana Popescu” -> „ana-popescu”; la nume identice sau rezervate se adaugă începutul id-ului."""
+    base = ascii_slug(contributor.get('name') or '') or 'autor'
+    others = others if others is not None else load_contributors()
+    clash = base in _CONTRIBUTOR_RESERVED or any(
+        o.get('id') != contributor.get('id') and ascii_slug(o.get('name') or '') == base for o in others)
+    return f"{base}-{str(contributor.get('id', ''))[:6]}" if clash else base
+
+
+def contributor_path(contributor):
+    return f"/colaborator/{contributor_slug(contributor)}"
+
+
+def get_contributor_by_slug(slug):
+    contributors = load_contributors()
+    for c in contributors:
+        if contributor_slug(c, contributors) == slug:
             return c
     return None
 
@@ -254,6 +294,101 @@ def generate_slug(title):
     return slug.strip('-')
 
 
+def article_exists(article_id):
+    """True if a processed article is on disk as <id>.json or <id>.json.gz."""
+    return any((DATA_DIR / f"{article_id}{ext}").exists() for ext in ('.json', '.json.gz'))
+
+
+def read_article_file(path):
+    """Parse a processed article file, compressed or not."""
+    if path.name.endswith('.gz'):
+        with gzip.open(path, 'rb') as f:
+            return json.loads(f.read())
+    with open(path, 'r', encoding='utf-8') as f:
+        return json.load(f)
+
+
+def find_article_file(article_id):
+    """Return the file holding an article (.json wins over .json.gz), or None.
+
+    Tries the filename first, then the 'id' inside each file: /admin/brute saves
+    AI rewrites as <raw id>.json although the rewriter gives them a new uuid.
+    """
+    for ext in ('.json', '.json.gz'):
+        path = DATA_DIR / f"{article_id}{ext}"
+        if path.exists():
+            return path
+    for path in sorted(DATA_DIR.glob('*.json')) + sorted(DATA_DIR.glob('*.json.gz')):
+        try:
+            data = read_article_file(path)
+        except Exception:
+            continue
+        if isinstance(data, dict) and data.get('id') == article_id:
+            return path
+    return None
+
+
+_articles_cache = {'key': None, 'articles': []}
+_articles_cache_lock = threading.Lock()
+
+
+def _processed_dir_signature():
+    """Amprenta folderului: nume, mtime și mărime pentru fiecare fișier (doar stat, fără citire)."""
+    sig = []
+    with os.scandir(DATA_DIR) as it:
+        for entry in it:
+            if entry.name.endswith(('.json', '.json.gz')):
+                st = entry.stat()
+                sig.append((entry.name, st.st_mtime_ns, st.st_size))
+    sig.sort()
+    return (str(DATA_DIR), hash(tuple(sig)))
+
+
+def _read_all_processed():
+    """Citește de pe disc toate articolele publicate (.json are prioritate față de .json.gz)."""
+    articles = []
+    json_files = sorted(DATA_DIR.glob('*.json'), reverse=True)
+    for json_file in json_files:
+        try:
+            with open(json_file, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+        except Exception as e:
+            print(f"Error loading article {json_file.name}: {e}")
+            continue
+        if isinstance(data, list):
+            articles.extend(data)
+        else:
+            articles.append(data)
+
+    json_names = {f.name for f in json_files}
+    seen_ids = {a.get('id') for a in articles} - {None}
+    for gz_file in sorted(DATA_DIR.glob('*.json.gz'), reverse=True):
+        if gz_file.name.removesuffix('.gz') in json_names:
+            continue
+        try:
+            data = read_article_file(gz_file)
+        except Exception as e:
+            print(f"Error loading article {gz_file.name}: {e}")
+            continue
+        items = data if isinstance(data, list) else [data]
+        articles.extend(a for a in items if a.get('id') not in seen_ids)
+
+    # Plasă de siguranță: o ciornă ajunsă din greșeală în processed nu apare pe site.
+    return [a for a in articles if isinstance(a, dict) and a.get('status') not in editorial_store.DRAFT_STATUSES]
+
+
+def _cached_processed_articles():
+    """Articolele publicate, din memorie; se recitesc doar când se schimbă un fișier."""
+    key = _processed_dir_signature()
+    with _articles_cache_lock:
+        if _articles_cache['key'] != key:
+            _articles_cache['articles'] = _read_all_processed()
+            _articles_cache['key'] = key
+        cached = _articles_cache['articles']
+    # Copii superficiale: apelanții modifică articolele (slug, update) fără să strice cache-ul.
+    return [dict(a) for a in cached]
+
+
 def load_articles(limit=None, category=None, is_national=False, all_types=False, editorials_only=False):
     """Load articles from processed data files (.json and .json.gz)."""
     articles = []
@@ -262,28 +397,13 @@ def load_articles(limit=None, category=None, is_national=False, all_types=False,
         return articles
 
     try:
-        import gzip as _gzip
-
-        # Citește .json normal
-        for json_file in sorted(DATA_DIR.glob('*.json'), reverse=True):
-            with open(json_file, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-                if isinstance(data, list):
-                    articles.extend(data)
-                else:
-                    articles.append(data)
-
-        # Citește .json.gz (articole arhivate/comprimate)
-        for gz_file in sorted(DATA_DIR.glob('*.json.gz'), reverse=True):
-            with _gzip.open(gz_file, 'rb') as f:
-                data = json.loads(f.read())
-                if isinstance(data, list):
-                    articles.extend(data)
-                else:
-                    articles.append(data)
-
+        articles = _cached_processed_articles()
     except Exception as e:
         print(f"Error loading articles: {e}")
+
+    # Dublurile (aceeași știre din altă sursă) nu apar în liste; pagina lor face 301 spre original
+    if not all_types:
+        articles = [a for a in articles if not a.get('duplicate_of')]
 
     # Filter editorials only
     if editorials_only:
@@ -374,7 +494,7 @@ def load_raw_articles():
                 art_id = art.get('id') or json_file.stem
                 art['id'] = art_id
                 art['source_id'] = json_file.parent.name
-                art['is_processed'] = (DATA_DIR / f"{art_id}.json").exists()
+                art['is_processed'] = article_exists(art_id)
                 articles.append(art)
         except Exception as e:
             print(f"Error loading raw article {json_file}: {e}")
@@ -409,6 +529,19 @@ def _fallback_copy_web(article):
 
 
 _analytics_lock = threading.Lock()
+
+@app.route('/favicon.ico')
+def favicon_ico():
+    """Browserele și crawlerele cer /favicon.ico la rădăcină (era 404)."""
+    return send_from_directory(BASE_DIR / 'static' / 'images', 'favicon.ico',
+                               mimetype='image/vnd.microsoft.icon', max_age=86400 * 30)
+
+
+@app.route('/apple-touch-icon.png')
+@app.route('/apple-touch-icon-precomposed.png')
+def apple_touch_icon():
+    return send_from_directory(BASE_DIR / 'static' / 'images', 'apple-touch-icon.png', max_age=86400 * 30)
+
 
 # Paths that are never counted as page views
 _ANALYTICS_SKIP_PREFIXES = (
@@ -612,6 +745,7 @@ def index():
         national=national_articles,
         editorials=editorial_articles,
         most_read=most_read,
+        primaria=business_web.primaria_sidebar(),
         categories=CATEGORIES,
         adsense_enabled=ADSENSE_ENABLED,
         adsense_client_id=ADSENSE_CLIENT_ID
@@ -679,6 +813,8 @@ def category(category):
     articles = all_articles[start:end]
 
     total_pages = (total + per_page - 1) // per_page
+    if category not in CATEGORIES and not total:
+        abort(404)
     category_name = CATEGORIES.get(category, category)
 
     return render_template(
@@ -686,6 +822,7 @@ def category(category):
         articles=articles,
         category=category,
         category_name=category_name,
+        seo=category_seo.seo_for(category, category_name),
         page=page,
         total_pages=total_pages,
         total=total,
@@ -707,6 +844,12 @@ def article(article_id):
 
     if not current_article:
         abort(404)
+
+    # Dublură a altei știri (aceeași știre din altă sursă): trimitem la articolul păstrat
+    dup = current_article.get('duplicate_of') or {}
+    if dup.get('slug') or dup.get('id'):
+        target = f"/stiri/{dup['slug']}" if dup.get('slug') else f"/articol/{dup['id']}"
+        return redirect(target, code=301)
 
     # Get related articles (same category, different article)
     category = current_article.get('category')
@@ -749,6 +892,12 @@ def article_by_slug(slug):
     if not current_article:
         abort(404)
 
+    # Dublură a altei știri (aceeași știre din altă sursă): trimitem la articolul păstrat
+    dup = current_article.get('duplicate_of') or {}
+    if dup.get('slug') or dup.get('id'):
+        target = f"/stiri/{dup['slug']}" if dup.get('slug') else f"/articol/{dup['id']}"
+        return redirect(target, code=301)
+
     # Get related articles (same category, different article)
     category = current_article.get('category')
     related = []
@@ -776,7 +925,7 @@ def article_by_slug(slug):
 
 @app.route('/editoriale')
 def editoriale():
-    """Editorial articles (Redacția KronPapir, AI-generated)."""
+    """Editorialele redacției."""
     page = request.args.get('page', 1, type=int)
     per_page = 10
 
@@ -807,37 +956,16 @@ def editoriale():
 
 @app.route('/localitate/<slug>')
 def locality(slug):
-    """Știri dintr-o localitate din zona Brașov (Săcele, Tărlungeni, ...)."""
-    from utils.localities import LOCALITIES, detect_localities
-    if slug not in LOCALITIES:
-        abort(404)
-    name = LOCALITIES[slug][0]
-    page = request.args.get('page', 1, type=int)
-    per_page = 15
-
-    all_articles = [a for a in load_articles(all_types=True)
-                    if not a.get('is_editorial') and slug in detect_localities(a)]
-    total = len(all_articles)
-    articles = all_articles[(page - 1) * per_page:page * per_page]
-
-    return render_template(
-        'category.html',
-        articles=articles,
-        category=None,
-        category_name=f"Știri {name}",
-        page_intro=f"Ultimele știri din {name} și împrejurimi: administrație, comunitate, școli, sport și anunțuri utile.",
-        page=page,
-        total_pages=(total + per_page - 1) // per_page,
-        total=total,
-        categories=CATEGORIES,
-        localities={k: v[0] for k, v in LOCALITIES.items()},
-    )
+    """Adresă veche: paginile pe localități sunt acum /stiri-<localitate> (web/localities.py)."""
+    if any(u['slug'] == slug for u in localities_web.uats()):
+        return redirect(f'/stiri-{slug}', code=301)
+    return redirect('/local', code=301)
 
 
 @app.route('/utile')
 def utile():
     """Informații practice: întreruperi, programe, termene, restricții (ultimele 30 de zile)."""
-    from utils.localities import LOCALITIES, is_service_article, is_recent
+    from utils.localities import is_service_article, is_recent
     page = request.args.get('page', 1, type=int)
     per_page = 15
 
@@ -852,14 +980,20 @@ def utile():
         articles=articles,
         category=None,
         category_name="Informații utile Brașov",
-        page_intro=("Întreruperi de apă și curent, restricții de trafic, programe, termene și alte anunțuri "
-                    "practice din Brașov și împrejurimi, din ultimele 30 de zile. "
-                    "În caz de urgență sunați la 112."),
+        seo={
+            'h1': 'Informații utile Brașov',
+            'title': 'Informații utile Brașov: întreruperi, restricții, termene',
+            'description': ('Întreruperi de apă și curent, restricții de trafic, programe, termene și alte '
+                            'anunțuri practice din Brașov și împrejurimi, din ultimele 30 de zile.'),
+            'intro': ('Întreruperi de apă și curent, restricții de trafic, programe, termene și alte anunțuri '
+                      'practice din Brașov și împrejurimi, din ultimele 30 de zile. '
+                      'În caz de urgență sunați la 112.'),
+        },
         page=page,
         total_pages=(total + per_page - 1) // per_page,
         total=total,
         categories=CATEGORIES,
-        localities={k: v[0] for k, v in LOCALITIES.items()},
+        localities={r['slug']: r['title'] for r in localities_web.indexed_pages()[:15]},
     )
 
 
@@ -879,6 +1013,54 @@ def privacy_policy():
 def terms_conditions():
     """Terms and conditions page."""
     return render_template('termeni.html', categories=CATEGORIES)
+
+
+# Data se schimbă manual, la fiecare modificare a textului din politica_editoriala.html.
+EDITORIAL_POLICY_UPDATED = '26 noiembrie 2026'
+
+
+@app.route('/politica-editoriala')
+def editorial_policy():
+    """Politica editorială publică (CLAUDE.md, regula 6): cum lucrează redacția și cum folosește AI."""
+    return render_template('politica_editoriala.html', categories=CATEGORIES,
+                           updated_label=EDITORIAL_POLICY_UPDATED)
+
+
+def _sources_overview(days=30):
+    """Sursele active din config/sources.yaml și câte articole am publicat de la fiecare în `days` zile."""
+    import yaml
+    try:
+        cfg = yaml.safe_load((BASE_DIR / 'config' / 'sources.yaml').read_text(encoding='utf-8')) or {}
+    except (OSError, yaml.YAMLError):
+        cfg = {}
+    cutoff = (datetime.now() - timedelta(days=days)).isoformat()
+    counts, dups = {}, {}
+    for a in load_articles(all_types=True):
+        if (a.get('date') or '') < cutoff or a.get('is_editorial') or a.get('contributor_id'):
+            continue
+        name = a.get('source') or ''
+        if a.get('duplicate_of'):
+            dups[name] = dups.get(name, 0) + 1
+        else:
+            counts[name] = counts.get(name, 0) + 1
+    rows = []
+    for s in cfg.get('sources') or []:
+        if not s.get('enabled', True):
+            continue
+        rows.append({'name': s.get('name') or s.get('id'), 'url': s.get('url'),
+                     'local': (s.get('category') or '') == 'local',
+                     'description': (s.get('description') or '').split(' - ', 1)[-1],
+                     'count': counts.get(s.get('name'), 0)})
+    rows.sort(key=lambda r: (not r['local'], -r['count'], r['name'].lower()))
+    return rows, sum(dups.values())
+
+
+@app.route('/surse')
+def sources_page():
+    """Pagina publică cu sursele din care preluăm și cum le citez."""
+    rows, merged = _sources_overview()
+    return render_template('surse.html', categories=CATEGORIES, sources=rows, merged=merged,
+                           updated_label=EDITORIAL_POLICY_UPDATED)
 
 
 @app.route('/contact', methods=['GET', 'POST'])
@@ -975,6 +1157,87 @@ def _cleanup_old_contact_messages():
                 f.unlink()
         except Exception:
             pass
+
+
+# Widget-uri (curs, vreme, aer): datele vin prin server, cu cache per worker.
+BNR_RATES_URL = 'https://curs.bnr.ro/nbrfxrates.xml'
+WEATHER_URL = ('https://api.open-meteo.com/v1/forecast?latitude=45.6427&longitude=25.5887'
+               '&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code'
+               '&timezone=Europe/Bucharest')
+AIR_URL = ('https://air-quality-api.open-meteo.com/v1/air-quality?latitude=45.6427&longitude=25.5887'
+           '&current=european_aqi,pm10,pm2_5,nitrogen_dioxide&timezone=Europe%2FBucharest')
+WIDGET_TIMEOUT = 5
+WIDGET_RETRY_SECONDS = 60
+_widget_cache = {}
+_widget_lock = threading.Lock()
+
+
+def parse_bnr_rates(raw):
+    """Extract the RON rates for EUR, USD and GBP from the BNR XML feed."""
+    cube = ET.fromstring(raw).find('.//{*}Cube')  # {*}: BNR și-a schimbat deja namespace-ul
+    rates = {r.get('currency'): float(r.text) / int(r.get('multiplier', 1))
+             for r in cube.findall('{*}Rate')
+             if r.get('currency') in ('EUR', 'USD', 'GBP')}
+    if len(rates) != 3:
+        raise ValueError('curs BNR incomplet')
+    return {'date': cube.get('date'), 'rates': rates}
+
+
+def cached_widget(key, url, parse, ttl, max_stale):
+    """Return fresh or cached widget data, or None when nothing usable is left.
+
+    A failed refresh keeps the last good value for up to max_stale seconds and
+    waits WIDGET_RETRY_SECONDS before trying again, so a slow upstream can't
+    hold up every page view.
+    """
+    now = time.time()
+    with _widget_lock:
+        entry = _widget_cache.get(key)
+        if entry and now < entry['retry_at']:
+            return entry['data'] if now - entry['fetched_at'] <= max_stale else None
+        # Doar primul request reîmprospătează; restul folosesc valoarea veche
+        if entry:
+            entry['retry_at'] = now + WIDGET_RETRY_SECONDS
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'KronPapir/1.0'})
+        with urllib.request.urlopen(req, timeout=WIDGET_TIMEOUT) as resp:
+            data = parse(resp.read())
+    except Exception as e:
+        print(f"Widget {key} refresh failed: {e}")
+        with _widget_lock:
+            if entry:
+                return entry['data'] if now - entry['fetched_at'] <= max_stale else None
+            _widget_cache[key] = {'data': None, 'fetched_at': 0, 'retry_at': now + WIDGET_RETRY_SECONDS}
+        return None
+    with _widget_lock:
+        _widget_cache[key] = {'data': data, 'fetched_at': now, 'retry_at': now + ttl}
+    return data
+
+
+def widget_response(data, max_age):
+    if data is None:
+        return jsonify({'error': 'indisponibil'}), 503
+    response = jsonify(data)
+    response.headers['Cache-Control'] = f'public, max-age={max_age}'
+    return response
+
+
+@app.route('/api/curs')
+def api_curs():
+    """Cursul BNR (RON pentru 1 EUR/USD/GBP)."""
+    return widget_response(cached_widget('curs', BNR_RATES_URL, parse_bnr_rates, 3600, 4 * 86400), 600)
+
+
+@app.route('/api/vreme')
+def api_vreme():
+    """Vremea curentă în Brașov (Open-Meteo)."""
+    return widget_response(cached_widget('vreme', WEATHER_URL, json.loads, 900, 6 * 3600), 300)
+
+
+@app.route('/api/aer')
+def api_aer():
+    """Calitatea aerului în Brașov (Open-Meteo)."""
+    return widget_response(cached_widget('aer', AIR_URL, json.loads, 900, 6 * 3600), 300)
 
 
 @app.route('/api/articles')
@@ -1231,6 +1494,10 @@ def admin_articles():
     if filter_type:
         if filter_type == 'editorial':
             all_articles = [a for a in all_articles if a.get('is_editorial') or a.get('category') == 'editorial']
+        elif filter_type == 'editorial_neverificat':
+            # Editorialele vechi fără verificare: au noindex până le marchează George ca verificate
+            all_articles = [a for a in all_articles
+                            if pres.source_type(a) == 'editorial' and not pres.is_reviewed(a)]
         else:
             all_articles = [a for a in all_articles if a.get('type', 'local') == filter_type and not a.get('is_editorial')]
     if filter_source:
@@ -1284,7 +1551,8 @@ def admin_articles():
 @admin_required
 def admin_edit(article_id):
     """Edit existing article."""
-    all_articles = load_articles()
+    # Toate tipurile: editoriale și naționale incluse (altfel 404 la editare)
+    all_articles = load_articles(all_types=True)
 
     # Find article by ID
     article = None
@@ -1316,6 +1584,12 @@ def admin_edit(article_id):
                     article_categories=ARTICLE_CATEGORIES
                 )
 
+            # Corectură publică (CLAUDE.md, regula 2): „Actualizare (data): …” vizibil în articol
+            correction = re.sub(r'\s+', ' ', request.form.get('correction', '')).strip()[:600]
+            if correction:
+                article.setdefault('corrections', []).append(
+                    {'date': datetime.now().isoformat(timespec='seconds'), 'text': correction})
+
             # Parse keywords from comma-separated hidden field
             keywords_raw = request.form.get('keywords', '').strip()
             keywords = [k.strip() for k in keywords_raw.split(',') if k.strip()] if keywords_raw else []
@@ -1332,10 +1606,13 @@ def admin_edit(article_id):
                 'updated': datetime.now().isoformat()
             })
 
-            # Save article as JSON
-            article_file = DATA_DIR / f"{article['id']}.json"
+            # Save article as JSON, under its existing filename when it has one
+            existing = find_article_file(article['id'])
+            stem = existing.name.removesuffix('.gz').removesuffix('.json') if existing else article['id']
+            article_file = DATA_DIR / f"{stem}.json"
             with open(article_file, 'w', encoding='utf-8') as f:
                 json.dump(article, f, ensure_ascii=False, indent=2)
+            (DATA_DIR / f"{stem}.json.gz").unlink(missing_ok=True)
 
             return render_template(
                 'admin_edit.html',
@@ -1368,9 +1645,11 @@ def admin_edit(article_id):
 def admin_delete(article_id):
     """Delete article."""
     try:
-        article_file = DATA_DIR / f"{article_id}.json"
-        if article_file.exists():
+        deleted = False
+        while (article_file := find_article_file(article_id)):
             article_file.unlink()
+            deleted = True
+        if deleted:
             return jsonify({'success': True, 'message': 'Articol șters cu succes'})
         else:
             return jsonify({'success': False, 'message': 'Articol nu găsit'}), 404
@@ -1456,7 +1735,7 @@ def admin_process():
             continue
 
         dest = DATA_DIR / f"{art_id}.json"
-        if dest.exists():
+        if article_exists(art_id):
             success_count += 1
             continue
 
@@ -1479,7 +1758,7 @@ def admin_process():
                 failed_count += 1
 
         # Fallback: copy without AI processing
-        if not (DATA_DIR / f"{art_id}.json").exists():
+        if not article_exists(art_id):
             fallback = _fallback_copy_web(art)
             with open(dest, 'w', encoding='utf-8') as f:
                 json.dump(fallback, f, ensure_ascii=False, indent=2)
@@ -1546,17 +1825,15 @@ def admin_compare(article_id):
     # Find processed article
     processed = None
     processed_filename = None
-    for json_file in sorted(DATA_DIR.glob('*.json'), reverse=True):
+    article_file = find_article_file(article_id)
+    if article_file:
         try:
-            with open(json_file, 'r', encoding='utf-8') as f:
-                data = json.load(f)
+            data = read_article_file(article_file)
             if isinstance(data, dict):
-                if data.get('id') == article_id or json_file.stem == article_id:
-                    processed = data
-                    processed_filename = json_file.stem
-                    break
+                processed = data
+                processed_filename = article_file.name.removesuffix('.gz').removesuffix('.json')
         except Exception:
-            continue
+            pass
 
     if not processed:
         abort(404)
@@ -1580,12 +1857,11 @@ def admin_compare(article_id):
 def admin_reprocess(processed_filename):
     """Re-process a single article through AI rewriter."""
     dest = DATA_DIR / f"{processed_filename}.json"
-    if not dest.exists():
+    if not article_exists(processed_filename):
         return jsonify({'success': False, 'message': 'Articol procesat nu a fost gasit'}), 404
 
     try:
-        with open(dest, 'r', encoding='utf-8') as f:
-            processed = json.load(f)
+        processed = read_article_file(find_article_file(processed_filename))
     except Exception:
         return jsonify({'success': False, 'message': 'Eroare la citirea articolului'}), 500
 
@@ -1612,6 +1888,7 @@ def admin_reprocess(processed_filename):
             result['id'] = processed_filename
             with open(dest, 'w', encoding='utf-8') as f:
                 json.dump(result, f, ensure_ascii=False, indent=2)
+            (DATA_DIR / f"{processed_filename}.json.gz").unlink(missing_ok=True)
             return jsonify({'success': True, 'message': 'Articol reprocesat cu succes!'})
         else:
             return jsonify({'success': False, 'message': 'AI rewriter a returnat None'}), 500
@@ -1687,10 +1964,11 @@ def admin_api_suggest_keywords():
             prompt = f"Genereaza 8 cuvinte cheie SEO relevante pentru acest articol romanesc. Returneaza DOAR cuvintele cheie separate prin virgula, fara numerotare.\n\nTitlu: {title}\nContinut: {content[:500]}"
             response = client.messages.create(
                 model=get_article_model(),
-                max_tokens=200,
+                max_tokens=2000,
+                output_config={"effort": "low"},
                 messages=[{"role": "user", "content": prompt}]
             )
-            text = response.content[0].text.strip()
+            text = next((b.text for b in response.content if getattr(b, 'type', '') == 'text'), '').strip()
             keywords = [k.strip() for k in text.split(',') if k.strip()]
             if keywords:
                 return jsonify({'keywords': keywords[:10]})
@@ -1957,11 +2235,16 @@ def contributor_delete(article_id):
 @app.route('/colaborator/<contributor_id>')
 def contributor_profile(contributor_id):
     """Public contributor profile page."""
-    contributor = get_contributor_by_id(contributor_id)
+    by_id = get_contributor_by_id(contributor_id)
+    if by_id:  # adresa veche, cu id-ul: trimitem la cea cu numele
+        if by_id.get('status') == 'suspended':
+            abort(404)
+        return redirect(contributor_path(by_id), code=301)
+    contributor = get_contributor_by_slug(contributor_id)
     if not contributor or contributor.get('status') == 'suspended':
         abort(404)
 
-    approved_articles = load_contributor_articles(contributor_id, status_filter='approved')
+    approved_articles = load_contributor_articles(contributor['id'], status_filter='approved')
 
     return render_template('contributor_profile.html',
                            contributor=contributor,
@@ -2046,6 +2329,7 @@ def admin_approve_contributor_article(article_id):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with open(DATA_DIR / f"{article['id']}.json", 'w', encoding='utf-8') as f:
         json.dump(published, f, ensure_ascii=False, indent=2)
+    (DATA_DIR / f"{article['id']}.json.gz").unlink(missing_ok=True)
 
     update_contributor_article_count(article.get('contributor_id', ''))
 
@@ -2096,6 +2380,18 @@ def admin_contributor_status(contributor_id):
     return jsonify({'success': True, 'message': f'Status schimbat la {new_status}'})
 
 
+_STYLE_CSS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'static', 'css', 'style.css')
+
+
+@app.context_processor
+def inject_static_version():
+    """Cache-busting: style.css is cached 30 days by nginx, so the URL changes with the file."""
+    try:
+        return {'css_version': int(os.path.getmtime(_STYLE_CSS))}
+    except OSError:
+        return {'css_version': 0}
+
+
 @app.context_processor
 def inject_random_articles():
     """Inject random articles and AdSense config into all templates."""
@@ -2137,6 +2433,154 @@ def article_url_filter(article):
     return f"/articol/{article.get('id')}"
 
 
+# Prezentare: imagine sigură, titlu, semnătură, noindex, JSON-LD (editorial/presentation.py)
+app.add_template_filter(pres.safe_image, 'safe_image')
+app.add_template_filter(pres.display_image, 'display_image')
+app.add_template_filter(pres.placeholder_image, 'placeholder')
+app.add_template_filter(pres.ro_datetime, 'ro_datetime')
+app.add_template_global(pres.stock_photo, 'stock_photo')
+app.add_template_filter(pres.og_image, 'og_image')
+app.add_template_filter(pres.page_title, 'page_title')
+app.add_template_filter(pres.clean_content, 'clean_content')
+app.add_template_global(pres.byline, 'byline')
+app.add_template_global(contributor_path, 'contributor_path')
+app.add_template_global(pres.should_noindex, 'should_noindex')
+app.add_template_global(pres.build_jsonld, 'build_jsonld')
+app.add_template_global(pres.absolute_url, 'absolute_url')
+
+# Locuri de muncă Brașov (AJOFM): hub, pagini de ofertă, JobPosting (web/jobs.py)
+jobs_web.register(app, CATEGORIES)
+
+# Afaceri în Brașov: firme (ONRC), licitații, joburi, știri economice (web/business.py)
+business_web.register(app, CATEGORIES, load_articles)
+
+# Știri pe localități: /stiri-sacele, /stiri-fagaras ... (web/localities.py)
+localities_web.register(app)
+
+
+# ============================================================
+# Ciorne (editorial/store.py): tot ce nu se publică automat
+# ============================================================
+
+def _same_origin_post():
+    """Protecție simplă CSRF pentru acțiunile noi: cererea POST trebuie să vină de pe același site."""
+    origin = request.headers.get('Origin') or request.headers.get('Referer') or ''
+    if not origin:
+        return False
+    host = urllib.parse.urlparse(origin).netloc
+    return host == request.host
+
+
+def _reviewer_name():
+    return os.getenv('EDITOR_NAME', 'George')
+
+
+@app.route('/admin/ciorne')
+@admin_required
+def admin_drafts():
+    status = request.args.get('status', 'draft')
+    if status not in ('draft', 'rejected'):
+        status = 'draft'
+    return render_template(
+        'admin_drafts.html',
+        drafts=editorial_store.list_drafts(status),
+        status=status,
+        categories=CATEGORIES,
+    )
+
+
+@app.route('/admin/ciorne/<article_id>')
+@admin_required
+def admin_draft_preview(article_id):
+    try:
+        draft = editorial_store.get_draft(article_id)
+    except ValueError:
+        abort(404)
+    if not draft:
+        abort(404)
+    draft.setdefault('slug', generate_slug(draft.get('title', '')))
+    return render_template(
+        'article.html',
+        article=draft,
+        related=[],
+        contributor_info=None,
+        categories=CATEGORIES,
+        adsense_enabled=False,
+        adsense_client_id=ADSENSE_CLIENT_ID,
+        draft_preview=True,
+    )
+
+
+@app.route('/admin/ciorne/<article_id>/publica', methods=['POST'])
+@admin_required
+def admin_draft_publish(article_id):
+    if not _same_origin_post():
+        abort(403)
+    try:
+        article = editorial_store.publish_draft(article_id, reviewed_by=_reviewer_name())
+    except (FileNotFoundError, ValueError):
+        abort(404)
+    return redirect(url_for('admin_drafts', publicat=article.get('slug') or article['id']))
+
+
+@app.route('/admin/ciorne/<article_id>/respinge', methods=['POST'])
+@admin_required
+def admin_draft_reject(article_id):
+    if not _same_origin_post():
+        abort(403)
+    try:
+        editorial_store.reject_draft(article_id, reason=request.form.get('motiv', '').strip())
+    except (FileNotFoundError, ValueError):
+        abort(404)
+    return redirect(url_for('admin_drafts'))
+
+
+@app.route('/admin/explicatii-hcl')
+@admin_required
+def admin_hcl_explanations():
+    """Explicațiile HCL: ciornele (scor sub 8 sau erori) se publică sau se ascund de aici."""
+    exps = business_web.load_explanations()
+    store = business_web.load_brasovcity().get('items') or {}
+    rows = sorted(exps.values(), key=lambda e: ({'draft': 0, 'published': 1}.get(e.get('status'), 2), e.get('created_at') or ''))
+    for r in rows:
+        r['_title'] = business_web.clean_doc_title((store.get(r['id']) or {}).get('title') or r['id'])
+    return render_template('admin_hcl.html', rows=rows, categories=CATEGORIES)
+
+
+@app.route('/admin/explicatii-hcl/<doc_id>/<action>', methods=['POST'])
+@admin_required
+def admin_hcl_explanation_action(doc_id, action):
+    if not _same_origin_post() or action not in ('publica', 'ascunde') or not re.fullmatch(r'hcl-[\w-]+', doc_id):
+        abort(403)
+    path = business_web.explanations_dir() / f'{doc_id}.json'
+    try:
+        rec = json.loads(path.read_text(encoding='utf-8'))
+    except (FileNotFoundError, ValueError):
+        abort(404)
+    if action == 'publica':
+        rec.update(status='published', reviewed_by=_reviewer_name(), reviewed_at=datetime.now().isoformat(timespec='seconds'))
+    else:
+        rec['status'] = 'hidden'
+    editorial_store._write_json_atomic(path, rec)
+    return redirect(url_for('admin_hcl_explanations'))
+
+
+@app.route('/admin/articol/verifica/<article_id>', methods=['POST'])
+@admin_required
+def admin_mark_reviewed(article_id):
+    """George a verificat un articol deja publicat: eticheta devine „cu verificare umană”."""
+    if not _same_origin_post():
+        abort(403)
+    path = find_article_file(article_id)
+    if not path:
+        abort(404)
+    article = editorial_store.mark_reviewed(read_article_file(path), reviewed_by=_reviewer_name())
+    stem = path.name.removesuffix('.gz').removesuffix('.json')
+    editorial_store._write_json_atomic(DATA_DIR / f"{stem}.json", article)
+    (DATA_DIR / f"{stem}.json.gz").unlink(missing_ok=True)
+    return redirect(request.referrer or url_for('admin_articles'))
+
+
 # SEO Routes
 
 @app.route('/google633262e78845128b.html')
@@ -2163,98 +2607,135 @@ Crawl-delay: 1
     return Response(robots_content, mimetype='text/plain')
 
 
-@app.route('/sitemap.xml')
-def sitemap_xml():
-    """Generate sitemap.xml dynamically."""
+# ---------- Sitemap-uri: un index și câte un fișier pe secțiune ----------
+# Google citește /sitemap.xml (index) și apoi fiecare sitemap din el. Împărțirea pe
+# categorii arată în Search Console câte pagini din fiecare secțiune sunt indexate.
+
+SITEMAP_BASE = 'https://kronpapir.ro'
+# Grupuri de știri cu sitemap propriu: categoriile site-ului + editoriale + național.
+SITEMAP_NEWS_GROUPS = list(CATEGORIES.keys()) + ['editoriale', 'national', 'altele']
+_SITEMAP_ALIASES = {'culture': 'cultura', 'nacional': 'national', 'editorial': 'editoriale'}
+
+
+def _sitemap_group(article):
+    """În ce sitemap de știri intră articolul (categoriile rare merg în «altele»)."""
+    if article.get('is_editorial'):
+        return 'editoriale'
+    cat = (article.get('category') or '').strip().lower()
+    cat = _SITEMAP_ALIASES.get(cat, cat)
+    if cat in SITEMAP_NEWS_GROUPS:
+        return cat
+    if article.get('type') == 'national':
+        return 'national'
+    return 'altele'
+
+
+def _sitemap_lastmod(article):
+    """Data ultimei modificări (YYYY-MM-DD): actualizare > verificare > publicare."""
+    value = article.get('updated') or article.get('reviewed_at') or article.get('date') or ''
+    return str(value)[:10] or datetime.now().strftime('%Y-%m-%d')
+
+
+def _sitemap_page_entries():
+    today = datetime.now().strftime('%Y-%m-%d')
+    paths = ['/', '/local', '/national', '/editoriale', '/afaceri-brasov', '/afaceri-brasov/licitatii', '/afaceri-brasov/primaria-brasov', '/utile', '/despre', '/politica-editoriala',
+             '/surse', '/confidentialitate', '/termeni', '/contact']
+    paths += [f'/categorie/{c}' for c in CATEGORIES if c != 'local']  # /categorie/local are canonical /local
+    entries = [{'loc': SITEMAP_BASE + p, 'lastmod': today} for p in paths]
+    try:
+        entries += localities_web.sitemap_entries()
+    except Exception as e:
+        app.logger.warning('Sitemap: paginile de localitate nu s-au putut adăuga: %s', e)
+    try:
+        entries += business_web.explanation_sitemap_entries()
+    except Exception as e:
+        app.logger.warning('Sitemap: explicațiile HCL nu s-au putut adăuga: %s', e)
+    try:
+        entries += business_web.locality_sitemap_entries()
+    except Exception:
+        pass
+    try:
+        for contributor in load_contributors():
+            if contributor.get('status') == 'active' and contributor.get('article_count', 0) > 0:
+                entries.append({'loc': SITEMAP_BASE + contributor_path(contributor), 'lastmod': today})
+    except Exception:
+        pass
+    return entries
+
+
+def _sitemap_job_entries():
+    try:
+        return [{'loc': e['loc'], 'lastmod': e['lastmod']} for e in jobs_web.sitemap_entries()]
+    except Exception as e:
+        app.logger.warning('Sitemap: joburile nu s-au putut adăuga: %s', e)
+        return []
+
+
+def _sitemap_news_entries():
+    """{grup: [intrări]} pentru articolele indexabile (fără cele cu noindex)."""
     try:
         all_articles = load_articles(all_types=True)
     except Exception:
         all_articles = []
-
-    sitemap_urls = []
-
-    # Homepage
-    sitemap_urls.append({
-        'loc': 'https://kronpapir.ro/',
-        'lastmod': datetime.now().strftime('%Y-%m-%d'),
-        'changefreq': 'daily',
-        'priority': '1.0'
-    })
-
-    # Static pages
-    static_pages = [
-        ('/local', 'daily', '0.8'),
-        ('/national', 'daily', '0.7'),
-        ('/editoriale', 'daily', '0.8'),
-        ('/utile', 'daily', '0.8'),
-        ('/despre', 'monthly', '0.7'),
-        ('/confidentialitate', 'monthly', '0.5'),
-        ('/termeni', 'monthly', '0.5'),
-        ('/contact', 'monthly', '0.5'),
-    ]
-
-    from utils.localities import LOCALITIES
-    static_pages += [(f'/localitate/{slug}', 'daily', '0.7') for slug in LOCALITIES]
-
-    for page_url, changefreq, priority in static_pages:
-        sitemap_urls.append({
-            'loc': f'https://kronpapir.ro{page_url}',
-            'lastmod': datetime.now().strftime('%Y-%m-%d'),
-            'changefreq': changefreq,
-            'priority': priority
-        })
-
-    # Category pages
-    for category in CATEGORIES.keys():
-        sitemap_urls.append({
-            'loc': f'https://kronpapir.ro/categorie/{category}',
-            'lastmod': datetime.now().strftime('%Y-%m-%d'),
-            'changefreq': 'daily',
-            'priority': '0.6'
-        })
-
-    # Contributor profile pages
-    try:
-        for contributor in load_contributors():
-            if contributor.get('status') == 'active' and contributor.get('article_count', 0) > 0:
-                sitemap_urls.append({
-                    'loc': f"https://kronpapir.ro/colaborator/{contributor['id']}",
-                    'lastmod': datetime.now().strftime('%Y-%m-%d'),
-                    'changefreq': 'weekly',
-                    'priority': '0.5'
-                })
-    except Exception:
-        pass
-
-    # Article pages
+    groups = {g: [] for g in SITEMAP_NEWS_GROUPS}
+    seen = set()
     for article in all_articles:
-        article_slug = article.get('slug') or generate_slug(article.get('title', ''))
-        article_date = article.get('date', datetime.now().isoformat())
-        if 'T' in article_date:
-            article_date = article_date.split('T')[0]
+        if pres.should_noindex(article):
+            continue
+        slug = article.get('slug') or generate_slug(article.get('title', ''))
+        loc = f'{SITEMAP_BASE}/stiri/{slug}'
+        if loc in seen:
+            continue
+        seen.add(loc)
+        groups[_sitemap_group(article)].append({'loc': loc, 'lastmod': _sitemap_lastmod(article)})
+    return groups
 
-        sitemap_urls.append({
-            'loc': f'https://kronpapir.ro/stiri/{article_slug}',
-            'lastmod': article_date,
-            'changefreq': 'weekly',
-            'priority': '0.8'
-        })
 
-    # Generate XML
-    sitemap_xml_content = '<?xml version="1.0" encoding="UTF-8"?>\n'
-    sitemap_xml_content += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+def _urlset(entries):
+    xml = ['<?xml version="1.0" encoding="UTF-8"?>',
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for e in entries:
+        xml.append(f'  <url><loc>{html_escape(e["loc"])}</loc><lastmod>{e["lastmod"]}</lastmod></url>')
+    xml.append('</urlset>')
+    return Response('\n'.join(xml) + '\n', mimetype='application/xml')
 
-    for url in sitemap_urls:
-        sitemap_xml_content += '  <url>\n'
-        sitemap_xml_content += f'    <loc>{url["loc"]}</loc>\n'
-        sitemap_xml_content += f'    <lastmod>{url["lastmod"]}</lastmod>\n'
-        sitemap_xml_content += f'    <changefreq>{url["changefreq"]}</changefreq>\n'
-        sitemap_xml_content += f'    <priority>{url["priority"]}</priority>\n'
-        sitemap_xml_content += '  </url>\n'
 
-    sitemap_xml_content += '</urlset>'
+@app.route('/sitemap.xml')
+def sitemap_xml():
+    """Indexul de sitemap-uri: pagini, locuri de muncă, știri pe categorii, Google News."""
+    today = datetime.now().strftime('%Y-%m-%d')
+    parts = [('sitemap-pagini.xml', today)]
+    jobs = _sitemap_job_entries()
+    if jobs:
+        parts.append(('sitemap-locuri-de-munca.xml', max(e['lastmod'] for e in jobs)))
+    for group, entries in _sitemap_news_entries().items():
+        if entries:
+            parts.append((f'sitemap-stiri-{group}.xml', max(e['lastmod'] for e in entries)))
+    parts.append(('news-sitemap.xml', today))
 
-    return Response(sitemap_xml_content, mimetype='application/xml')
+    xml = ['<?xml version="1.0" encoding="UTF-8"?>',
+           '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for name, lastmod in parts:
+        xml.append(f'  <sitemap><loc>{SITEMAP_BASE}/{name}</loc><lastmod>{lastmod}</lastmod></sitemap>')
+    xml.append('</sitemapindex>')
+    return Response('\n'.join(xml) + '\n', mimetype='application/xml')
+
+
+@app.route('/sitemap-pagini.xml')
+def sitemap_pages_xml():
+    return _urlset(_sitemap_page_entries())
+
+
+@app.route('/sitemap-locuri-de-munca.xml')
+def sitemap_jobs_xml():
+    return _urlset(_sitemap_job_entries())
+
+
+@app.route('/sitemap-stiri-<group>.xml')
+def sitemap_news_group_xml(group):
+    if group not in SITEMAP_NEWS_GROUPS:
+        abort(404)
+    return _urlset(_sitemap_news_entries()[group])
 
 
 @app.route('/news-sitemap.xml')
@@ -2281,12 +2762,13 @@ def news_sitemap_xml():
         except (ValueError, TypeError):
             continue
 
-        if article_date < cutoff:
+        if article_date < cutoff or pres.should_noindex(article):
             continue
 
         slug = article.get('slug') or generate_slug(article.get('title', ''))
         title = html_escape(article.get('title', ''))
-        pub_date = article_date.strftime('%Y-%m-%dT%H:%M:%S+03:00')
+        # Ora locală a Brașovului, cu offset-ul corect vară/iarnă (+03:00 / +02:00)
+        pub_date = article_date.replace(tzinfo=_BUCHAREST).isoformat(timespec='seconds')
 
         xml += '  <url>\n'
         xml += f'    <loc>https://kronpapir.ro/stiri/{slug}</loc>\n'

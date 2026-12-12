@@ -6,6 +6,13 @@
 <div class="admin-header">
   <div class="admin-title-bar">
     <h1>Editare Articol</h1>
+    {% if article.reviewed_by and article.reviewed_at %}
+    <span class="status-badge" style="background:#e8f5e9;color:#2e7d32;padding:4px 10px;border-radius:12px;">Verificat de {{ article.reviewed_by }} la {{ article.reviewed_at[:16]|replace('T', ' ') }}</span>
+    {% else %}
+    <form method="post" action="{{ url_for('admin_mark_reviewed', article_id=article.id) }}" style="display:inline;" onsubmit="return confirm('Confirmi că ai verificat articolul? Eticheta devine „cu verificare umană”.');">
+      <button type="submit" class="btn btn-secondary btn-small">Marchează ca verificat de mine</button>
+    </form>
+    {% endif %}
     <a href="{{ url_for('admin_articles') }}" class="btn btn-secondary btn-small">
       Înapoi
     </a>
@@ -65,6 +72,7 @@
               <option value="sanatate" {% if article.category == 'sanatate' %}selected{% endif %}>Sănătate</option>
               <option value="evenimente" {% if article.category == 'evenimente' %}selected{% endif %}>evenimente</option>
               <option value="accidente" {% if article.category == 'accidente' %}selected{% endif %}>Accidente</option>
+              <option value="editorial" {% if article.category == 'editorial' %}selected{% endif %}>Editorial</option>
             </select>
           </div>
 
@@ -73,6 +81,8 @@
             <select id="type" name="type" required>
               <option value="local" {% if article.type == 'local' %}selected{% endif %}>Local</option>
               <option value="national" {% if article.type == 'national' %}selected{% endif %}>Național</option>
+              <option value="international" {% if article.type == 'international' %}selected{% endif %}>Internațional</option>
+              {% if article.type == 'editorial' or article.is_editorial %}<option value="editorial" {% if article.type == 'editorial' %}selected{% endif %}>Editorial</option>{% endif %}
             </select>
           </div>
         </div>
@@ -153,6 +163,16 @@
             <div class="char-count">
               <span id="charCount">{{ article.content|length }}</span> caractere
             </div>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group full-width">
+            <label for="correction">Corectură publică (opțional)</label>
+            <textarea id="correction" name="correction" rows="2" maxlength="600"
+              placeholder="Ex.: Am corectat suma alocată: 1,2 milioane de lei, nu 12 milioane, cum scria inițial."></textarea>
+            <div class="char-count">Dacă ai corectat o greșeală de fapt, scrie aici ce s-a schimbat. Apare la începutul articolului ca „Actualizare (data): …” și se actualizează data modificării. Pentru greșeli de tipar nu e nevoie.</div>
+            {% if article.corrections %}<div class="char-count">Corecturi deja publicate: {% for c in article.corrections %}<br>{{ c.date|ro_datetime }}: {{ c.text }}{% endfor %}</div>{% endif %}
           </div>
         </div>
 

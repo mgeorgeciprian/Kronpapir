@@ -1,14 +1,18 @@
 {% extends "base.html" %}
 
-{% block title %}{{ category_name }} - KronPapir{% endblock %}
+{% block title %}{{ seo.title }}{% if page > 1 %} (pagina {{ page }}){% endif %} | KronPapir{% endblock %}
+
+{% block meta_description %}<meta name="description" content="{{ seo.description }}">{% endblock %}
+
+{% block canonical %}<link rel="canonical" href="https://kronpapir.ro{{ '/local' if category == 'local' else '/categorie/' ~ category }}{% if page > 1 and category != 'local' %}?page={{ page }}{% endif %}">{% endblock %}
 
 {% block content %}
 
 <div class="main-container">
   <div>
     <section class="section">
-      <h1 class="section-title">{{ category_name }}</h1>
-      {% if page_intro %}<p style="margin-bottom: var(--space-sm); color: var(--text-secondary);">{{ page_intro }}</p>{% endif %}
+      <h1 class="section-title">{{ seo.h1 }}</h1>
+      {% if seo.intro and page == 1 %}<p style="margin-bottom: var(--space-sm); max-width: 70ch;">{{ seo.intro|safe }}</p>{% endif %}
       <p style="margin-bottom: var(--space-lg); color: var(--text-secondary);">Total {{ total }} articole</p>
 
       {% if articles %}
@@ -16,7 +20,7 @@
         {% for article in articles %}
         <article class="article-card">
           <div class="article-card-image">
-            <img src="{{ article.image or url_for('static', filename='images/placeholders/' + (article.category|default('default')) + '.svg') }}" alt="{{ article.title }}" loading="lazy" onerror="this.src='{{ url_for('static', filename='images/placeholders/default.svg') }}'">
+            <img src="{{ article|display_image or url_for('static', filename=article|placeholder('default')) }}" alt="{{ article.title }}" loading="lazy" onerror="this.src='{{ url_for('static', filename='images/placeholders/default.svg') }}'">
           </div>
           <div class="article-card-content">
             <span class="category-tag {{ article.category }}">{{ article.category }}</span>
@@ -84,7 +88,7 @@
       <h3 class="sidebar-title">📍 Localități</h3>
       {% for loc_slug, loc_name in localities.items() %}
       <div style="padding: var(--space-sm) 0; border-bottom: 1px solid var(--border);">
-        <a href="/localitate/{{ loc_slug }}" style="font-weight: 500; color: var(--primary);">{{ loc_name }}{% if request.path == '/localitate/' ~ loc_slug %}<strong> ✓</strong>{% endif %}</a>
+        <a href="/stiri-{{ loc_slug }}" style="font-weight: 500; color: var(--primary);">{{ loc_name }}</a>
       </div>
       {% endfor %}
       <div style="padding: var(--space-sm) 0;"><a href="/utile" style="font-weight: 600; color: var(--primary);">ℹ️ Informații utile</a></div>

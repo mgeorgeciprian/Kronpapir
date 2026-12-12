@@ -8,6 +8,10 @@ data/articles/
 data/processed/
 data/contributors/
 data/analytics/
+data/jobs/
+data/cache/
+data/costs/
+static/ilustratii/
 
 # Logs
 logs/
@@ -29,3 +33,4 @@ build/
 # OS
 .DS_Store
 Thumbs.db
+data/seo/

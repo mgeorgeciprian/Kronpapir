@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+
+{% block title %}Locuri de muncă în Brașov: {{ ro_count(total_all, "ofertă", "oferte") }} AJOFM | KronPapir{% endblock %}
+
+{% block meta_description %}
+<meta name="description" content="{{ ro_count(total_all, "ofertă", "oferte") }} de muncă active în județul Brașov, cu {{ ro_count(positions_all, "post", "posturi") }}, din baza oficială AJOFM. Filtrezi după localitate, domeniu și salariu. Actualizat zilnic.">
+{% endblock %}
+
+{% block robots %}
+{% if filtered %}<meta name="robots" content="noindex, follow">{% else %}<meta name="robots" content="index, follow, max-image-preview:large">{% endif %}
+{% endblock %}
+
+{% block canonical %}<link rel="canonical" href="https://kronpapir.ro{{ hub_path }}{% if page > 1 and not filtered %}?page={{ page }}{% endif %}">{% endblock %}
+
+{% block og_tags %}
+<meta property="og:title" content="Locuri de muncă în Brașov: {{ ro_count(total_all, 'ofertă', 'oferte') }} AJOFM">
+<meta property="og:description" content="Ofertele oficiale de muncă din județul Brașov, actualizate zilnic.">
+<meta property="og:image" content="https://kronpapir.ro{{ url_for('static', filename='images/og-image.png') }}">
+<meta property="og:url" content="https://kronpapir.ro{{ hub_path }}">
+{% endblock %}
+
+{% block twitter_tags %}
+<meta name="twitter:title" content="Locuri de muncă în Brașov: {{ ro_count(total_all, 'ofertă', 'oferte') }} AJOFM">
+<meta name="twitter:description" content="Ofertele oficiale de muncă din județul Brașov, actualizate zilnic.">
+<meta name="twitter:image" content="https://kronpapir.ro{{ url_for('static', filename='images/og-image.png') }}">
+{% endblock %}
+
+{% block json_ld %}
+<script type="application/ld+json">{{ breadcrumbs|tojson }}</script>
+{% endblock %}
+
+{% block extra_css %}
+{% include "_jobs_css.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="main-container">
+  <div>
+    <section class="section">
+      <h1 class="section-title">Locuri de muncă în Brașov</h1>
+      <p class="jobs-intro">Toate ofertele de muncă pe care angajatorii din județul Brașov le-au declarat la AJOFM, într-o singură listă. Datele vin din baza oficială ANOFM și le actualizăm de două ori pe zi.</p>
+
+      <div class="jobs-stats">
+        <span><strong>{{ ro_count(total_all, "ofertă activă", "oferte active") }}</strong></span>
+        <span><strong>{{ ro_count(positions_all, "post", "posturi") }}</strong></span>
+        <span><strong>{{ with_salary }}</strong> cu salariul afișat</span>
+        {% if updated %}<span>Actualizat: {{ updated }}</span>{% endif %}
+      </div>
+
+      {% if stale %}
+      <div class="jobs-stale" role="status">Lista nu s-a putut actualiza recent de la ANOFM. Unele oferte pot fi expirate; verifică pe pagina sursei înainte să aplici.</div>
+      {% endif %}
+
+      <form class="jobs-filters" method="get" action="{{ hub_path }}" role="search" aria-label="Filtrează ofertele">
+        <div>
+          <label for="f-q">Caută</label>
+          <input id="f-q" type="search" name="q" value="{{ q }}" placeholder="ex. șofer, contabil">
+        </div>
+        <div>
+          <label for="f-loc">Localitate</label>
+          <select id="f-loc" name="loc">
+            <option value="">Tot județul</option>
+            {% for name, n in localities %}<option value="{{ name }}" {% if name == loc %}selected{% endif %}>{{ name }} ({{ n }})</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="f-dom">Domeniu</label>
+          <select id="f-dom" name="domeniu">
+            <option value="">Toate domeniile</option>
+            {% for name, n in domains %}<option value="{{ name }}" {% if name == dom %}selected{% endif %}>{{ name }} ({{ n }})</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label for="f-sort">Ordine</label>
+          <select id="f-sort" name="sort">
+            <option value="recente" {% if sort != 'salariu' %}selected{% endif %}>Cele mai noi</option>
+            <option value="salariu" {% if sort == 'salariu' %}selected{% endif %}>Salariul cel mai mare</option>
+          </select>
+        </div>
+        <label class="check"><input type="checkbox" name="salariu" value="1" {% if only_salary %}checked{% endif %}> Doar cu salariu afișat</label>
+        <button type="submit">Arată ofertele</button>
+      </form>
+
+      <p class="jobs-count" aria-live="polite">
+        {% if filtered %}{{ ro_count(total, 'ofertă găsită', 'oferte găsite') }} · <a href="{{ hub_path }}">Șterge filtrele</a>
+        {% else %}Cele mai noi oferte primele.{% endif %}
+      </p>
+
+      {% if jobs %}
+      <ul class="job-list">
+        {% for job in jobs %}
+        <li class="job-item">
+          <h2><a href="{{ job_path(job) }}">{{ job.title }}</a></h2>
+          {% if job.employer_name %}<div class="job-employer">{{ job.employer_name }}</div>{% endif %}
+          <div class="job-facts">
+            {% if job_salary(job) %}<span class="job-salary">{{ job_salary(job) }}</span>{% endif %}
+            {% if job_place(job) %}<span>📍 {{ job_place(job) }}</span>{% endif %}
+            {% if job.work_type %}<span>{{ job.work_type }}</span>{% endif %}
+            {% if job_positions(job) %}<span>{{ job_positions(job) }}</span>{% endif %}
+            {% if job.date_posted %}<span>Publicată: {{ fmt_date_ro(job.date_posted) }}</span>{% endif %}
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+
+      {% if total_pages > 1 %}
+      <nav class="pagination" aria-label="Pagini">
+        {% if page > 1 %}<a href="{{ page_url(page - 1) }}" rel="prev">‹ Anterior</a>{% endif %}
+        {% for p in range([1, page - 2]|max, [total_pages + 1, page + 3]|min) %}
+          {% if p == page %}<span class="current" aria-current="page">{{ p }}</span>{% else %}<a href="{{ page_url(p) }}">{{ p }}</a>{% endif %}
+        {% endfor %}
+        {% if page < total_pages %}<a href="{{ page_url(page + 1) }}" rel="next">Următor ›</a>{% endif %}
+      </nav>
+      {% endif %}
+
+      {% else %}
+      <div class="job-item">
+        {% if total_all %}Nicio ofertă nu se potrivește filtrelor. <a href="{{ hub_path }}">Vezi toate ofertele ({{ total_all }})</a>.
+        {% else %}Momentan nu avem oferte de afișat. Revino mai târziu.{% endif %}
+      </div>
+      {% endif %}
+
+      {% if jobs_rep %}
+      <div class="jobs-market" id="piata-muncii">
+        <h2>Piața muncii în județul Brașov</h2>
+        <div class="jm-kpis">
+          <div class="jm-kpi"><span class="label">Posturi libere</span><span class="value">{{ job_num(jobs_rep.positions) }}</span><span class="note">în {{ ro_count(jobs_rep.offers, 'ofertă', 'oferte') }}</span></div>
+          {% if jobs_rep.median_brut %}<div class="jm-kpi"><span class="label">Salariul median oferit</span><span class="value">{{ job_num(jobs_rep.median_brut) }} lei</span><span class="note">brut, din {{ ro_count(jobs_rep.n_brut, 'ofertă', 'oferte') }} cu salariu brut{% if jobs_rep.median_net %}; net: {{ job_num(jobs_rep.median_net) }} lei ({{ jobs_rep.n_net }}){% endif %}</span></div>{% endif %}
+          <div class="jm-kpi"><span class="label">Fără experiență</span><span class="value">{{ jobs_rep.no_experience }}</span><span class="note">oferte pentru începători</span></div>
+          <div class="jm-kpi"><span class="label">Publicate în ultimele 7 zile</span><span class="value">{{ jobs_rep.new_week }}</span><span class="note">oferte noi</span></div>
+        </div>
+        <div class="jm-tabs" role="group" aria-label="Alege graficul">
+          <input type="radio" name="jb" id="jb-dom" checked><label for="jb-dom">Domenii</label>
+          <input type="radio" name="jb" id="jb-loc"><label for="jb-loc">Localități</label>
+          <input type="radio" name="jb" id="jb-ang"><label for="jb-ang">Angajatori</label>
+          {% for key, pid in (('domains', 'dom'), ('places', 'loc'), ('employers', 'ang')) %}
+          <figure class="jm-fig" id="panel-{{ pid }}">{{ chart_jobs[key] }}<figcaption>Numărul de posturi din ofertele active AJOFM Brașov.</figcaption></figure>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      <p class="jobs-source">
+        <strong>Sursa:</strong> ANOFM / AJOFM Brașov, <a href="{{ source_url or 'https://mediere.anofm.ro/app/module/mediere/jobs' }}" target="_blank" rel="noopener">mediere.anofm.ro</a>.
+        KronPapir preia ofertele automat și nu intermediază angajări. Datele de contact ale angajatorului sunt pe pagina fiecărei oferte de pe ANOFM.
+        Salariile sunt cele declarate de angajator; unde scrie doar o sumă, angajatorul a declarat o singură valoare.
+      </p>
+    </section>
+  </div>
+
+  <aside class="sidebar">
+    {% if searches %}
+    <div class="sidebar-box">
+      <h3 class="sidebar-title">🔎 Căutări frecvente</h3>
+      {% for s, n in searches %}
+      <div class="facet"><a href="{{ hub_path }}/{{ s.slug }}">{{ s.short }}</a><span>{{ n }}</span></div>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="sidebar-box">
+      <h3 class="sidebar-title">📍 Pe localități</h3>
+      {% for name, n in localities[:12] %}
+      <div class="facet {% if name == loc %}active{% endif %}"><a href="{% if loc_pages.get(name) %}{{ hub_path }}/{{ loc_pages[name] }}{% else %}{{ url_for('jobs.hub', loc=name) }}{% endif %}">{{ name }}</a><span>{{ n }}</span></div>
+      {% endfor %}
+    </div>
+    <div class="sidebar-box">
+      <h3 class="sidebar-title">🏭 Pe domenii</h3>
+      {% for name, n in domains[:12] %}
+      <div class="facet {% if name == dom %}active{% endif %}"><a href="{{ url_for('jobs.hub', domeniu=name) }}">{{ name }}</a><span>{{ n }}</span></div>
+      {% endfor %}
+    </div>
+  </aside>
+</div>
+{% endblock %}

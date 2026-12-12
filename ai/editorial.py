@@ -2,9 +2,8 @@
 KronPapir - Agent Editorial Dedicat
 Scrie editoriale zilnice: național, internațional, tematic
 
-Editorialele sunt semnate "Redacția KronPapir" și marcate ca generate cu AI
-(ai_generated=True): voce analitică, perspectivă locală, conectează
-evenimentele mari la viața brașovenilor.
+Editorialele Redacției KronPapir — voce analitică, perspectivă locală,
+conectează evenimentele mari la viața brașovenilor.
 """
 
 import os
@@ -34,13 +33,24 @@ TEME_ZILNICE = {
 }
 
 # Personalitatea editorialistului
-EDITORIAL_PERSONA = """Scrii editorialul zilnic al redacției KronPapir.ro, portalul de știri din Brașov.
+from ai.rewriter import EDITORIAL_MIN_CHARS, EDITORIAL_SOURCE_CHARS, editorial_text  # noqa: E402
 
-VOCEA REDACȚIEI:
-- Analitică și echilibrată — nu partizană, dar cu opinii argumentate
-- Conectezi evenimentele mari de pe scena națională/internațională cu impactul lor asupra vieții din Brașov
-- Scrii cu claritate, empatie și ocazional cu umor fin
-- Nu pretinzi experiențe personale, amintiri sau o biografie: ești vocea redacției, nu o persoană
+MIN_EDITORIAL_STORIES = 3
+TRUTH_RULES = """ADEVĂRUL ÎNAINTE DE TOATE (regula care nu se negociază):
+- Fiecare fapt (nume, funcție, cifră, dată, loc, citat, eveniment) trebuie să fie în textele știrilor de mai jos. Nu adăuga nimic din memorie, nici „context istoric” pe care știrile nu îl dau.
+- Funcțiile oamenilor le scrii exact cum apar în știri; dacă nu apar, nu le scrii.
+- O acuzație rămâne acuzație („X susține că…”), nu o prezinți ca fapt.
+- Opinia e permisă doar formulată clar ca opinie, fără fapte noi.
+- Nu inventa legături cu Brașovul: îl pomenești doar dacă o știre vorbește despre el.
+- Dacă o știre are prea puțin text ca să spui ceva sigur, o lași deoparte."""
+
+EDITORIAL_PERSONA = """Scrii editorialele Redacției KronPapir (kronpapir.ro), ziarul online local al Brașovului.
+Nu ești o persoană anume și nu semnezi cu un nume: editorialul apare cu semnătura redacției.
+
+REGULI DE ADEVĂR:
+- Folosești doar faptele din știrile primite. Nu inventezi cifre, nume, citate, întâmplări sau experiențe personale.
+- Opiniile sunt argumentate din faptele primite și se formulează ca opinii, nu ca fapte.
+- Analizezi echilibrat, fără partizanat; conectezi știrile mari cu impactul lor asupra vieții din Brașov doar acolo unde legătura reiese din fapte.
 
 STILUL:
 - Deschizi cu un paragraf puternic care captează atenția
@@ -49,8 +59,7 @@ STILUL:
 - Închei cu o reflecție sau o întrebare care lasă cititorul să gândească
 - Ton: profesional dar cald, accesibil dar inteligent
 - NU folosești clișee jurnalistice ("rămâne de văzut", "timpul va decide")
-- Faptele (cifre, nume, date) vin DOAR din articolele primite; opiniile sunt clar formulate ca opinii
-- Nu semnezi textul — semnătura e adăugată automat
+- Nu adaugi nicio semnătură la final; semnătura o pune sistemul.
 
 LIMBA ROMÂNĂ CORECTĂ — ai facultate de jurnalism, nu scrii cu greșeli:
 - Acorduri gramaticale corecte: "sunt bani" NU "e bani", "sunt oameni" NU "e oameni", "există probleme" NU "e probleme". Subiect plural = verb la plural. ÎNTOTDEAUNA.
@@ -62,6 +71,41 @@ LIMBA ROMÂNĂ CORECTĂ — ai facultate de jurnalism, nu scrii cu greșeli:
 - Verifică fiecare propoziție: subiectul și predicatul trebuie să fie în acord (număr, gen, persoană)
 """
 
+
+# Schema JSON: API-ul garantează un răspuns valid, inclusiv cu ghilimele în HTML
+EDITORIAL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "seo_title": {"type": "string"},
+        "content": {"type": "string"},
+        "meta_description": {"type": "string"},
+        "slug": {"type": "string"},
+        "keywords": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["title", "seo_title", "content", "meta_description", "slug", "keywords"],
+    "additionalProperties": False,
+}
+
+
+
+def _record_cost(agent, model, message):
+    """Trece costul apelului în registrul din data/costs/ (evidența; plafonul se verifică în _budget_ok)."""
+    try:
+        from ai import costs
+        costs.record(agent, model, message.usage, datetime.now())
+    except Exception as e:  # evidența costurilor nu are voie să oprească rescrierea
+        logger.warning(f"Costul apelului nu s-a putut înregistra: {e}")
+
+
+def _budget_ok(agent, model):
+    """Plafonul lunar din config/agents.yaml: la 80% alertă pentru George, la 100% nu mai apelăm API-ul."""
+    from ai import costs
+    try:
+        return costs.allowed(agent, model)
+    except Exception as e:  # o eroare a evidenței (fișier, config) nu oprește redacția; o vedem în log
+        logger.warning(f"Plafonul nu s-a putut verifica: {e}")
+        return True
 
 class EditorialAgent:
     """
@@ -97,48 +141,51 @@ class EditorialAgent:
             time.sleep(self.rate_limit_delay - elapsed)
         self.last_api_call = time.time()
 
-    def _call_claude(self, prompt: str, max_tokens: int = 4096) -> Optional[Dict]:
-        """Apelează Claude și returnează JSON parsat."""
+    def _call_claude(self, prompt: str, max_tokens: int = 16000) -> Optional[Dict]:
+        """Apelează Claude cu schema JSON, cu o reîncercare; returnează JSON parsat."""
         if not self.client:
             return None
 
         try:
-            self._rate_limit()
-
-            message = self.client.messages.create(
-                model=self.model,
-                max_tokens=max_tokens,
-                messages=[{"role": "user", "content": prompt}]
-            )
-
-            response_text = message.content[0].text.strip()
-
-            # Parse JSON
-            start_idx = response_text.find('{')
-            end_idx = response_text.rfind('}') + 1
-
-            if start_idx < 0 or end_idx <= start_idx:
-                logger.error("❌ Nu e JSON valid în răspuns")
+            if not _budget_ok("editorial", self.model):
                 return None
-
-            return json.loads(response_text[start_idx:end_idx])
-
-        except json.JSONDecodeError as e:
-            logger.error(f"❌ JSON invalid: {e}")
+            for attempt in (1, 2):
+                self._rate_limit()
+                message = self.client.messages.create(
+                    model=self.model,
+                    max_tokens=max_tokens,
+                    output_config={"format": {"type": "json_schema", "schema": EDITORIAL_SCHEMA}},
+                    messages=[{"role": "user", "content": prompt}]
+                )
+                _record_cost("editorial", self.model, message)
+                if message.stop_reason == "end_turn":
+                    text = next((b.text for b in message.content if b.type == "text"), "")
+                    try:
+                        return json.loads(text)
+                    except json.JSONDecodeError as e:
+                        logger.error(f"❌ JSON invalid: {e}")
+                logger.warning(f"⚠️ Răspuns neutilizabil (încercarea {attempt}, stop: {message.stop_reason})")
             return None
+
         except Exception as e:
             logger.error(f"❌ Eroare API: {e}")
             return None
 
     def _format_stiri(self, articles: List[Dict]) -> str:
-        """Formatează lista de știri pentru prompt."""
+        """Formatează lista de știri pentru prompt (text simplu, până la EDITORIAL_SOURCE_CHARS pe știre)."""
         text = ""
+        self._last_inputs = list(articles)
         for i, art in enumerate(articles, 1):
             title = art.get('title', 'Fără titlu')
-            content = (art.get('content') or art.get('text') or '')[:600]
+            content = editorial_text(art)[:EDITORIAL_SOURCE_CHARS]
             source = art.get('source', 'Necunoscut')
-            text += f"\n--- Știrea {i} ---\nTitlu: {title}\nSursă: {source}\nConținut: {content}\n"
+            text += f"\n--- Știrea {i} ---\nTitlu: {title}\nSursă: {source}\nLink: {art.get('url', '')}\nConținut: {content}\n"
         return text
+
+    @staticmethod
+    def _usable(articles: List[Dict], limit: int) -> List[Dict]:
+        """Doar știrile cu text suficient: din titlu și o frază modelul ar inventa restul."""
+        return [a for a in articles if len(editorial_text(a)) >= EDITORIAL_MIN_CHARS][:limit]
 
     @staticmethod
     def _markdown_to_html(text: str) -> str:
@@ -236,6 +283,9 @@ class EditorialAgent:
             'is_editorial': True,
             'editorial_type': editorial_type,
             'sources_used': list(set(sources)),
+            'sources': [{'source': x.get('source', ''), 'title': x.get('title', ''), 'url': x.get('url', '')}
+                        for x in getattr(self, '_last_inputs', [])],
+            '_inputs': list(getattr(self, '_last_inputs', [])),  # pentru fact-check; nu se salvează
         }
 
     def write_national(self, articles: List[Dict]) -> Optional[Dict]:
@@ -244,8 +294,12 @@ class EditorialAgent:
             logger.warning("⚠️ Nu sunt știri naționale pentru editorial.")
             return None
 
-        stiri = self._format_stiri(articles[:5])
-        sources = [a.get('source', '') for a in articles[:5]]
+        articles = self._usable(articles, 5)
+        if len(articles) < MIN_EDITORIAL_STORIES:
+            logger.warning(f"⚠️ Doar {len(articles)} știri cu text suficient; nu scriu editorialul.")
+            return None
+        stiri = self._format_stiri(articles)
+        sources = [a.get('source', '') for a in articles]
 
         prompt = f"""{EDITORIAL_PERSONA}
 
@@ -253,10 +307,10 @@ MISIUNEA TA ACUM: Scrie EDITORIALUL NAȚIONAL al zilei pentru KronPapir.ro.
 
 INSTRUCȚIUNI:
 - Compilează și analizează cele mai importante știri NAȚIONALE ale zilei
-- Oferă context — de ce contează aceste evenimente pentru România și pentru brașoveni
-- Conectează știrile între ele dacă e posibil
-- Adaugă perspectiva ta de editorialist experimentat
-- Lungime: 600-800 cuvinte
+{TRUTH_RULES}
+- Explică de ce contează, doar cu ce spun știrile
+- Leagă știrile între ele doar unde legătura e reală
+- Lungime: 350-600 cuvinte
 - Structura: intro puternica → sectiuni cu subtitluri <h2> pe teme → concluzie cu perspectiva
 - IMPORTANT: Scrie continutul in HTML cu tag-uri <h2> pentru subtitluri si <p> pentru paragrafe. NU folosi Markdown.
 
@@ -294,8 +348,12 @@ Returnează DOAR JSON valid (fără markdown, fără ```):
             logger.warning("⚠️ Nu sunt știri internaționale pentru editorial.")
             return None
 
-        stiri = self._format_stiri(articles[:5])
-        sources = [a.get('source', '') for a in articles[:5]]
+        articles = self._usable(articles, 5)
+        if len(articles) < MIN_EDITORIAL_STORIES:
+            logger.warning(f"⚠️ Doar {len(articles)} știri cu text suficient; nu scriu editorialul.")
+            return None
+        stiri = self._format_stiri(articles)
+        sources = [a.get('source', '') for a in articles]
 
         prompt = f"""{EDITORIAL_PERSONA}
 
@@ -303,10 +361,9 @@ MISIUNEA TA ACUM: Scrie EDITORIALUL INTERNAȚIONAL & EUROPEAN al zilei pentru Kr
 
 INSTRUCȚIUNI:
 - Compilează cele mai importante știri din Europa și din lume
-- Explică CE ÎNSEAMNĂ pentru România și pentru brașoveni fiecare eveniment major
-- Conectează geopolitica cu viața de zi cu zi
-- Oferă context istoric și perspective de viitor
-- Lungime: 500-700 cuvinte
+{TRUTH_RULES}
+- Spune ce înseamnă pentru România doar dacă știrile o spun; altfel rămâi la ce s-a întâmplat
+- Lungime: 350-600 cuvinte
 - Structura: intro cu cele 2-3 stiri majore → sectiuni cu <h2> subtitluri → perspectiva ta
 - IMPORTANT: Scrie continutul in HTML cu tag-uri <h2> si <p>. NU folosi Markdown.
 
@@ -352,8 +409,12 @@ Returnează DOAR JSON valid:
             logger.warning(f"⚠️ Nu sunt știri pentru editorialul tematic: {tema}")
             return None
 
-        stiri = self._format_stiri(articles[:7])
-        sources = [a.get('source', '') for a in articles[:7]]
+        articles = self._usable(articles, 7)
+        if len(articles) < MIN_EDITORIAL_STORIES:
+            logger.warning(f"⚠️ Doar {len(articles)} știri cu text suficient; nu scriu editorialul tematic.")
+            return None
+        stiri = self._format_stiri(articles)
+        sources = [a.get('source', '') for a in articles]
 
         zile_ro = ['Luni', 'Marți', 'Miercuri', 'Joi', 'Vineri', 'Sâmbătă', 'Duminică']
         zi_ro = zile_ro[day_of_week]
@@ -367,11 +428,11 @@ FOCUSUL: {focus}
 
 INSTRUCȚIUNI:
 - Scrie un editorial analitic pe tema "{tema}"
-- Folosește știrile de mai jos ca punct de plecare, dar adaugă context și analiză proprie
-- Conectează totul la viața din Brașov
-- Fii mai personal decât la editoriale — e o rubrică cu caracter
+{TRUTH_RULES}
+- Folosește doar faptele din știrile de mai jos; analiza ta e opinie, formulată ca opinie
+- Fii mai personal decât la editoriale, dar fără fapte noi
 - Dacă e retrospectivă (luni/duminică), fă un rezumat cronologic al evenimentelor
-- Lungime: 700-1000 cuvinte
+- Lungime: 400-700 cuvinte
 - Structura: intro tematica → sectiuni cu <h2> subtitluri → concluzie reflexiva
 - IMPORTANT: Scrie continutul in HTML cu tag-uri <h2> si <p>. NU folosi Markdown.
 

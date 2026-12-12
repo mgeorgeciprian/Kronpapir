@@ -453,10 +453,11 @@ nav.main-nav {
   margin-bottom: var(--space-md);
 }
 
-.featured-content h1 {
+.featured-content h1, .featured-content .featured-title {
   margin-bottom: var(--space-md);
   line-height: 1.4;
 }
+.featured-content .featured-title { font-size: 3rem; }
 
 .featured-content .excerpt {
   font-size: 1.1rem;
@@ -508,7 +509,7 @@ nav.main-nav {
     padding: var(--space-lg);
   }
 
-  .featured-content h1 {
+  .featured-content h1, .featured-content .featured-title {
     font-size: 1.5rem;
   }
 }
@@ -651,6 +652,10 @@ nav.main-nav {
   }
 }
 
+.pb-side { border-top: 4px solid #2d5a3d; }
+.pb-side-sub { font-size: .85rem; color: var(--text-secondary); margin: -6px 0 8px; }
+.pb-side-more { display: inline-block; margin-top: 6px; font-weight: 600; color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+
 .sidebar-title {
   font-family: var(--font-serif);
   font-size: 1.25rem;
@@ -750,7 +755,8 @@ nav.main-nav {
 .category-tag.cultura    { background-color: #6b3aa0; }
 .category-tag.sport      { background-color: #1d5fb5; }
 .category-tag.sanatate   { background-color: #a4242b; }
-.category-tag.social     { background-color: #c97a18; }
+.category-tag.social     { background-color: #9a5b0e; } /* 5.4:1 cu alb (WCAG AA) */
+@media (prefers-color-scheme: dark) { .category-tag { background-color: #3f7a55; } }
 .category-tag.mediu      { background-color: #3a6b2a; }
 
 /* ===================================
@@ -963,6 +969,17 @@ footer {
 
 .footer-section a:hover {
   color: var(--surface);
+}
+
+.footer-bottom p a,
+.footer-section p a {
+  text-decoration: underline; /* linkurile din text nu se disting doar prin culoare (WCAG 1.4.1) */
+  text-underline-offset: 2px;
+}
+
+.footer-section p,
+.footer-bottom p {
+  color: #b8c4bb; /* 7.9:1 pe --footer-bg (WCAG AA) */
 }
 
 .footer-bottom {
@@ -1523,7 +1540,7 @@ footer {
 
 /* Heritage strip (Brașov · Kronstadt · Brassó · Corona) */
 .heritage-strip {
-  background: var(--primary);
+  background: #2d5a3d; /* fix, nu --primary: în dark mode textul ar avea contrast 2.7:1 */
   color: #fff;
   padding: 6px 0;
   font-size: 0.66rem;
@@ -1540,7 +1557,7 @@ footer {
   flex-wrap: wrap;
 }
 .heritage-strip .dot { opacity: 0.5; }
-.heritage-corona { color: var(--accent); }
+.heritage-corona { color: #e8cf7a; } /* 5.2:1 pe --primary (WCAG AA) */
 
 /* Logo bloc: stema + wordmark */
 .logo-block {
@@ -1713,3 +1730,21 @@ footer .footer-bottom {
   color: var(--text-secondary);
   font-size: 0.95rem;
 }
+
+/* Mențiunea pentru ilustrațiile generate de AI */
+.article-featured-image .image-credit {
+  font-size: 0.8rem;
+  color: #666;
+  margin-top: 6px;
+  text-align: right;
+}
+
+/* Corecturile publice („Actualizare: …”) */
+.article-corrections {
+  border-left: 4px solid #c58b00;
+  background: #fff8e6;
+  padding: 10px 14px;
+  margin: 0 0 18px;
+  font-size: 0.95rem;
+}
+.article-corrections p { margin: 4px 0; }

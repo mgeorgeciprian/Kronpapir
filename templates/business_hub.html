@@ -1,0 +1,407 @@
+{% extends "base.html" %}
+
+{% set page_title = "Afaceri în Brașov: firme și licitații" %}
+{% block title %}{% if title_period %}Afaceri în Brașov, {{ title_period }}: firme și licitații{% else %}{{ page_title }}{% endif %} | KronPapir{% endblock %}
+
+{% block meta_description %}
+{% if payload and rows %}
+<meta name="description" content="Brașov, {{ ytd_label }}: {{ fmt_int(rows[0].ytd) }}{{ de(rows[0].ytd) }} firme și PFA noi ({{ fmt_pct(rows[0].change) }}){% if headline and headline.key != 'inmatriculari' %}, {{ headline.label|lower }} {{ fmt_pct(headline.change) }}{% endif %}. Grafice ONRC, comparația cu alte județe și licitațiile primăriilor.">
+{% else %}
+<meta name="description" content="Afaceri în Brașov: firmele din județ după datele ONRC și licitațiile primăriilor, în grafice actualizate zilnic.">
+{% endif %}
+{% endblock %}
+
+{% block robots %}<meta name="robots" content="index, follow, max-image-preview:large">{% endblock %}
+{% block canonical %}<link rel="canonical" href="https://kronpapir.ro{{ hub_path }}">{% endblock %}
+
+{% block og_tags %}
+<meta property="og:title" content="{{ page_title }}">
+<meta property="og:description" content="Datele oficiale despre firmele din județul Brașov, actualizate lunar, plus licitațiile primăriilor și știri economice.">
+<meta property="og:image" content="https://kronpapir.ro{{ url_for('static', filename='images/og-image.png') }}">
+<meta property="og:url" content="https://kronpapir.ro{{ hub_path }}">
+{% endblock %}
+
+{% block twitter_tags %}
+<meta name="twitter:title" content="{{ page_title }}">
+<meta name="twitter:description" content="Datele oficiale despre firmele din județul Brașov, actualizate lunar.">
+<meta name="twitter:image" content="https://kronpapir.ro{{ url_for('static', filename='images/og-image.png') }}">
+{% endblock %}
+
+{% block json_ld %}
+{% for item in jsonld %}<script type="application/ld+json">{{ item|tojson }}</script>
+{% endfor %}
+{% endblock %}
+
+{% block extra_css %}
+<style>
+  .biz-intro { color: var(--text-secondary); margin-bottom: var(--space-lg); max-width: 64ch; }
+  .biz-section { margin-bottom: var(--space-xl, 40px); }
+  .biz-section h2 { font-size: 1.3rem; margin: 0 0 var(--space-sm); }
+  .biz-note { font-size: .9rem; color: var(--text-secondary); max-width: 70ch; }
+  .biz-note a, .biz-list a, .biz-cards a { color: var(--primary); }
+  .biz-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--space-sm); margin: var(--space-md) 0; }
+  .biz-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-md); }
+  .biz-card .label { font-size: .85rem; color: var(--text-secondary); }
+  .biz-card .value { font-size: 1.7rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; margin: 4px 0; }
+  .biz-card .delta { font-size: .9rem; font-variant-numeric: tabular-nums; }
+  .up { color: #1a7f37; } .down { color: #c62828; } .bad.up { color: #c62828; } .bad.down { color: #1a7f37; }
+  .biz-table-wrap { overflow-x: auto; }
+  .biz-table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  .biz-table th, .biz-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: right; font-variant-numeric: tabular-nums; }
+  .biz-table th:first-child, .biz-table td:first-child { text-align: left; }
+  .biz-table th { font-size: .8rem; color: var(--text-secondary); font-weight: 600; }
+  .biz-table tr.self td { font-weight: 700; }
+  .biz-list { list-style: none; padding: 0; margin: 0; }
+  .biz-list li { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .biz-list .meta { display: block; font-size: .85rem; color: var(--text-secondary); margin-top: 2px; }
+  .biz-list a { text-decoration: none; font-weight: 500; }
+  .biz-list a:hover { text-decoration: underline; }
+  .biz-jobs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-md); }
+  .biz-jobs strong { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+  .biz-jobs a.btn { margin-left: auto; padding: 9px 14px; border-radius: var(--radius); background: var(--primary); color: #fff; font-weight: 600; text-decoration: none; }
+  .biz-more { display: inline-block; margin-top: var(--space-sm, 10px); padding: 9px 14px; border-radius: var(--radius); background: var(--primary); color: #fff !important; font-weight: 600; text-decoration: none; }
+  .biz-wrap { display: block; }
+  .flat { color: #8a5a00; }
+  .biz-spark { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+  .kp-spark path { fill: none; stroke: var(--primary); stroke-width: 1.6; }
+  .kp-spark circle { fill: var(--primary); }
+  .biz-health { margin: 0 0 var(--space-md); }
+  .biz-health-title { font-size: 1.05rem; margin: 0 0 8px; }
+  .biz-health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+  .biz-hcard { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--border); border-left-width: 5px; background: var(--surface); min-height: 112px; }
+  .biz-hcard .label { font-size: .85rem; color: var(--text-secondary); }
+  .biz-hcard .value { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .biz-state { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; }
+  .st-rau { border-left-color: #c62828; } .st-rau .biz-state { color: #c62828; }
+  .st-atentie { border-left-color: #8a5a00; } .st-atentie .biz-state { color: #8a5a00; }
+  .st-stabil { border-left-color: var(--text-secondary); } .st-stabil .biz-state { color: var(--text-secondary); }
+  .st-bine { border-left-color: #1a7f37; } .st-bine .biz-state { color: #1a7f37; }
+  .biz-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 var(--space-md); padding: 10px 12px; background: color-mix(in srgb, var(--primary) 7%, transparent); border-radius: var(--radius-lg); }
+  .biz-filter label { font-weight: 600; font-size: .95rem; }
+  .biz-filter select { flex: 1; min-width: 200px; min-height: 40px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; font: inherit; }
+  .biz-filter button { min-height: 40px; padding: 6px 14px; border: 0; border-radius: 6px; background: var(--primary); color: #fff; font: inherit; cursor: pointer; }
+  .kp-chip { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; margin-right: 4px; vertical-align: 1px; }
+  .t-achizitie { background: #e7f1fb; color: #1d4f8a; } .t-teren { background: #f9eeda; color: #7a4b00; } .t-anaf { background: #efedff; color: #4a3d9a; }
+  .biz-h3s { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 20px; margin: 8px 0; }
+  .biz-h3s h3 { font-size: 1rem; margin: 8px 0 2px; }
+  .biz-h3s p { margin: 0; font-size: .9rem; color: var(--text-secondary); }
+  .biz-updated { font-size: .85rem; color: var(--text-secondary); margin: -4px 0 8px; }
+  .biz-headline { font-size: 1.1rem; line-height: 1.45; margin: 0 0 var(--space-md); max-width: 70ch; }
+  .biz-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: var(--space-md); }
+  .biz-kpi { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); color: inherit; text-decoration: none; min-height: 104px; }
+  a.biz-kpi:hover { border-color: var(--primary); }
+  .biz-kpi .label { font-size: .82rem; color: var(--text-secondary); line-height: 1.3; }
+  .biz-kpi .value { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .biz-kpis-sm .biz-kpi { min-height: 92px; }
+  .biz-kpis-sm .value { font-size: 1.35rem; }
+  .biz-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 var(--space-md); }
+  .biz-quick a { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; color: inherit; text-decoration: none; font-size: .9rem; min-height: 36px; display: inline-flex; align-items: center; }
+  .biz-quick a:hover { border-color: var(--primary); color: var(--primary); }
+  .biz-fig { margin: var(--space-sm) 0 var(--space-md); }
+  .kp-chart { display: block; width: 100%; height: auto; max-width: 720px; }
+  .kp-chart .bar { fill: color-mix(in srgb, var(--primary) 45%, transparent); }
+  .kp-chart .bar.now { fill: var(--primary); }
+  .kp-chart .bar.alt { fill: color-mix(in srgb, var(--text-secondary) 55%, transparent); }
+  .kp-chart .grid { stroke: var(--border); stroke-width: 1; }
+  .kp-chart .zero { stroke: var(--text-secondary); stroke-width: 1; }
+  .kp-chart text { fill: var(--text-secondary); font-size: 11px; font-family: inherit; }
+  .kp-chart .val, .kp-chart .lab.hi { fill: var(--text-primary, var(--text)); font-weight: 600; }
+  .kp-chart .lab { fill: var(--text-primary, var(--text)); font-size: 12px; }
+  .biz-details { margin: 6px 0 10px; }
+  .biz-details summary { cursor: pointer; color: var(--primary); font-size: .9rem; min-height: 32px; }
+  .biz-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .biz-tabs > input { position: absolute; opacity: 0; pointer-events: none; }
+  .biz-tabs > label { padding: 7px 14px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font-size: .9rem; min-height: 36px; }
+  .biz-tabs > input:checked + label { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .biz-tabs > input:focus-visible + label { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .biz-tab-panel { display: none; flex-basis: 100%; }
+  #ev-reg:checked ~ #panel-reg, #ev-rad:checked ~ #panel-rad { display: block; }
+  .biz-chips { list-style: none; padding: 0; margin: 6px 0 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .biz-chips a { display: inline-flex; gap: 6px; align-items: center; padding: 6px 12px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 10%, transparent); color: inherit; text-decoration: none; min-height: 36px; }
+  .biz-chips b { color: var(--primary); }
+  /* Capul paginii: povestea în cifre */
+  .hub-hero { background: #2d5a3d; color: #fff; border-radius: var(--radius-lg); padding: 22px 24px 20px; margin: 0 0 14px; position: relative; overflow: hidden; }
+  .hub-hero::after { content: ""; position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; background: rgba(232, 207, 122, .10); pointer-events: none; }
+  .hub-kicker { margin: 0 0 6px; font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; color: #e8cf7a; }
+  .hub-hero h1 { margin: 0 0 16px; color: #fff; font-family: var(--font-serif); line-height: 1.15; }
+  .hub-hero h1 .pre { display: block; font-size: 1rem; font-family: var(--font-sans); font-weight: 600; color: rgba(255,255,255,.85); margin-bottom: 4px; }
+  .hub-hero h1 .big { display: block; font-size: clamp(1.55rem, 4.2vw, 2.4rem); max-width: 22ch; }
+  .hub-hero h1 .big em { font-style: normal; color: #e8cf7a; }
+  .hub-flow { display: grid; gap: 10px; max-width: 640px; }
+  .hub-flow .row { display: grid; grid-template-columns: 150px 1fr auto; align-items: center; gap: 12px; }
+  .hub-flow .lbl { font-size: .9rem; color: rgba(255,255,255,.9); }
+  .hub-flow .track { height: 18px; border-radius: 9px; background: rgba(255,255,255,.12); overflow: hidden; }
+  .hub-flow .bar { display: block; height: 100%; border-radius: 9px; }
+  .hub-flow .bar.open { background: #e8cf7a; }
+  .hub-flow .bar.closed { background: rgba(255,255,255,.6); }
+  .hub-flow .num { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 4.2ch; text-align: right; }
+  .hub-sub { margin: 14px 0 0; font-size: .85rem; color: rgba(255,255,255,.8); }
+  .hub-sub a { color: #fff; text-decoration: underline; text-underline-offset: 2px; }
+  .hub-ins { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin: 0 0 22px; }
+  .hub-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--border); border-top: 4px solid var(--text-secondary); border-radius: var(--radius-lg); color: inherit; text-decoration: none; transition: transform .15s ease, box-shadow .15s ease; }
+  a.hub-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.08); }
+  .hub-card .v { font-size: 1.9rem; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .hub-card .t { font-weight: 700; }
+  .hub-card .x { font-size: .9rem; color: var(--text-secondary); margin: 0; }
+  .hub-card.tone-rau { border-top-color: #c62828; } .hub-card.tone-rau .v { color: #c62828; }
+  .hub-card.tone-bine { border-top-color: #1a7f37; } .hub-card.tone-bine .v { color: #1a7f37; }
+  .hub-card.tone-info { border-top-color: #b08a2e; } .hub-card.tone-info .v { color: var(--primary); }
+  @media (prefers-color-scheme: dark) { .hub-card.tone-rau .v { color: #ef6b6b; } .hub-card.tone-bine .v { color: #4cc06a; } }
+  /* File (tab-uri) fără JavaScript: tot conținutul e în pagină, se vede câte o filă */
+  .hub-tabs > input { position: absolute; opacity: 0; pointer-events: none; }
+  .hub-tabbar { display: flex; gap: 4px; border-bottom: 2px solid var(--border); margin: 0 0 18px; overflow-x: auto; }
+  .hub-tabbar label { padding: 10px 16px; cursor: pointer; font-weight: 600; color: var(--text-secondary); border-bottom: 3px solid transparent; margin-bottom: -2px; white-space: nowrap; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+  .hub-tabbar label:hover { color: var(--primary); }
+  .hub-tabbar .badge { font-size: .75rem; background: var(--primary); color: #fff; border-radius: 999px; padding: 1px 7px; }
+  #t-firme:checked ~ .hub-tabbar label[for=t-firme], #t-lic:checked ~ .hub-tabbar label[for=t-lic], #t-nou:checked ~ .hub-tabbar label[for=t-nou] { color: var(--primary); border-bottom-color: var(--primary); }
+  #t-firme:focus-visible ~ .hub-tabbar label[for=t-firme], #t-lic:focus-visible ~ .hub-tabbar label[for=t-lic], #t-nou:focus-visible ~ .hub-tabbar label[for=t-nou] { outline: 2px solid var(--primary); outline-offset: -2px; }
+  .hub-panel { display: none; }
+  #t-firme:checked ~ #p-firme, #t-lic:checked ~ #p-lic, #t-nou:checked ~ #p-nou { display: block; }
+  .hub-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 28px; }
+  .hub-grid > * { min-width: 0; }
+  .hub-grid h2 { font-size: 1.1rem; }
+  .hub-more-data { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 6px; }
+  .hub-more-data > summary { font-weight: 600; color: var(--primary); cursor: pointer; min-height: 40px; display: flex; align-items: center; }
+  @media (max-width: 760px) {
+    .hub-grid { grid-template-columns: 1fr; }
+    .hub-hero { padding: 18px 16px; }
+    .hub-hero h1 .big { min-height: 3.45em; } /* 3 rânduri rezervate: fără salt (CLS) când se încarcă fontul Playfair */
+    .hub-flow .row { grid-template-columns: 1fr auto; }
+    .hub-flow .track { grid-column: 1 / -1; grid-row: 2; }
+    .biz-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .biz-kpi .value { font-size: 1.35rem; }
+    .biz-headline { font-size: 1rem; }
+  }
+</style>
+{% endblock %}
+
+{% macro delta(p, bad=False) -%}
+{%- if p is none -%}<span class="delta">–</span>
+{%- elif p|abs < 3 -%}<span class="delta flat">{{ '▲' if p > 0 else '▼' if p < 0 else '' }} {{ fmt_pct(p) }}</span>
+{%- else -%}<span class="delta {{ 'bad' if bad }} {{ 'up' if p > 0 else 'down' }}">{{ '▲' if p > 0 else '▼' }} {{ fmt_pct(p) }}</span>{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+<div class="main-container biz-wrap">
+  <div>
+    <section class="section">
+      {% if hero %}
+      <div class="hub-hero">
+        <p class="hub-kicker">Pulsul afacerilor · județul Brașov · {{ ytd_label }}</p>
+        <h1><span class="pre">Afaceri în Brașov</span><span class="big">La fiecare 10 firme noi, alte <em>{{ hero.per10 }}</em> s-au închis definitiv.</span></h1>
+        <div class="hub-flow" role="img" aria-label="{{ fmt_int(hero.opened) }} firme deschise și {{ fmt_int(hero.closed) }} radiate în {{ ytd_label }}">
+          <div class="row"><span class="lbl">S-au deschis</span><span class="track"><span class="bar open" style="width:100%"></span></span><span class="num">{{ fmt_int(hero.opened) }}</span></div>
+          <div class="row"><span class="lbl">S-au închis (radiate)</span><span class="track"><span class="bar closed" style="width:{{ hero.closed_pct }}%"></span></span><span class="num">{{ fmt_int(hero.closed) }}</span></div>
+        </div>
+        <p class="hub-sub">Firme și PFA din județ, {{ ytd_label }}{% if hero.opened_change is not none %}; firmele noi: {{ fmt_pct(hero.opened_change) }} față de {{ year - 1 }}{% endif %}. Sursa: Registrul Comerțului (ONRC), date până la {{ payload.period_end[8:10] }}.{{ payload.period_end[5:7] }}.{{ payload.period_end[:4] }}. {% if updated %} Actualizat {{ updated[8:10] }}.{{ updated[5:7] }}.{{ updated[:4] }}.{% endif %}</p>
+      </div>
+      {% else %}
+      <h1 class="section-title">Afaceri în Brașov</h1>
+      {% endif %}
+
+      {% if insights %}
+      <div class="hub-ins">
+        {% for i in insights %}
+        <a class="hub-card tone-{{ i.tone }}" href="#firme"><span class="v">{{ i.value }}</span><span class="t">{{ i.title }}</span><p class="x">{{ i.text }}</p></a>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="hub-tabs">
+        <input type="radio" name="hub" id="t-firme" checked>
+        <input type="radio" name="hub" id="t-lic">
+        <input type="radio" name="hub" id="t-nou">
+        <div class="hub-tabbar" role="group" aria-label="Secțiunile paginii">
+          <label for="t-firme">Firme și tendințe</label>
+          <label for="t-lic">Licitații{% if lic_report.total %} <span class="badge">{{ lic_report.total }}</span>{% endif %}</label>
+          <label for="t-nou">Rapoarte și știri</label>
+        </div>
+
+        <div class="hub-panel" id="p-firme">
+        {% if payload and rows %}
+          <div id="firme">
+          {% if health %}
+          <section class="biz-health" aria-labelledby="sanatate">
+            <h2 id="sanatate" class="biz-health-title">Sănătatea afacerilor în județ, {{ ytd_label }}</h2>
+            <div class="biz-health-grid">
+            {% for h in health %}
+              <div class="biz-hcard st-{{ h.state }}">
+                <span class="label">{{ h.label }}</span>
+                <span class="value">{{ ('%.1f' % h.value)|replace('.', ',') }}</span>
+                <span class="biz-note">{% if h.prev is not none %}{{ year - 1 }}: {{ ('%.1f' % h.prev)|replace('.', ',') }} ({{ '▲' if h.change > 0 else '▼' }} {{ fmt_pct(h.change) }}){% endif %}{% if h.national is not none %} · România: {{ ('%.1f' % h.national)|replace('.', ',') }}{% endif %}</span>
+                <span class="biz-state">{{ {'rau': 'Semnal de alarmă', 'atentie': 'De urmărit', 'stabil': 'Stabil', 'bine': 'În îmbunătățire'}[h.state] }}</span>
+              </div>
+            {% endfor %}
+            </div>
+            <details class="biz-details"><summary>Cum calculăm</summary>
+              <p class="biz-note">Împărțim cifrele ONRC de la începutul anului: {% for h in health %}{{ h.formula }}{{ '; ' if not loop.last else '.' }}{% endfor %} Radierile nu le adunăm cu dizolvările, pentru că multe firme dizolvate sunt radiate apoi. „Semnal de alarmă” înseamnă că județul e peste media națională sau a crescut cu peste 20% față de anul trecut; „Stabil”, o variație sub 3%. Oricine poate reface calculul din <a href="{{ hub_path }}/date-onrc-brasov.csv">datele ONRC</a>.</p>
+            </details>
+          </section>
+          {% endif %}
+          </div>
+
+          <div class="hub-grid">
+            {% if chart_reg or chart_rad %}
+            <div class="biz-section" id="evolutie">
+              <h2>Evoluția lunară: firme noi și radieri</h2>
+              <div class="biz-tabs" role="group" aria-label="Alege graficul">
+                {% if chart_reg %}<input type="radio" name="ev" id="ev-reg" checked><label for="ev-reg">Firme noi</label>{% endif %}
+                {% if chart_rad %}<input type="radio" name="ev" id="ev-rad"{% if not chart_reg %} checked{% endif %}><label for="ev-rad">Firme închise</label>{% endif %}
+                {% for key, ch in (('reg', chart_reg), ('rad', chart_rad)) if ch %}
+                <figure class="biz-fig biz-tab-panel" id="panel-{{ key }}">{{ ch.svg }}
+                  <figcaption class="biz-note">{{ ch.desc }}</figcaption>
+                  <details class="biz-details"><summary>Cifrele pe luni</summary><table class="biz-table"><thead><tr><th scope="col">Luna</th><th scope="col">Brașov</th></tr></thead><tbody>{% for m, v in ch.points|reverse %}<tr><td>{{ m[5:7] }}.{{ m[:4] }}</td><td>{{ fmt_int(v) }}</td></tr>{% endfor %}</tbody></table></details>
+                </figure>
+                {% endfor %}
+              </div>
+            </div>
+            {% endif %}
+            {% if chart_vs %}
+            <div class="biz-section">
+              <h2>Brașov față de România, {{ ytd_label }}</h2>
+              <figure class="biz-fig">{{ chart_vs }}<figcaption class="biz-note">Variația față de {{ year - 1 }}. La firme noi ▲ e o veste bună; la radieri, dizolvări, suspendări și insolvențe, ▲ înseamnă mai multe firme cu probleme.</figcaption></figure>
+            </div>
+            {% endif %}
+            {% if chart_forms %}
+            <div class="biz-section">
+              <h2>SRL sau PFA: ce fel de firme se deschid</h2>
+              <figure class="biz-fig">{{ chart_forms }}<figcaption class="biz-note">Firme noi pe forme de organizare, {{ ytd_label }} față de {{ year - 1 }}.</figcaption></figure>
+            </div>
+            {% endif %}
+            {% if chart_rank %}
+            <div class="biz-section" id="judete">
+              <h2>Brașovul față de alte județe</h2>
+              <figure class="biz-fig">{{ chart_rank }}<figcaption class="biz-note">Firme noi de la începutul anului la 1.000 de firme active, ca să comparăm județe de mărimi diferite. Fără București.{% if rank1000.mine %} Brașovul: locul {{ rank1000.mine.rank }} din {{ rank1000.of }}.{% endif %}</figcaption></figure>
+            </div>
+            {% endif %}
+          </div>
+
+          <details class="hub-more-data"><summary>Toate cifrele ONRC: tabel, explicații, județe vecine, CSV</summary>
+            <h2>Firme înființate și închise în Brașov, {{ ytd_label }} (statistici ONRC)</h2>
+            <div class="biz-table-wrap">
+              <table class="biz-table">
+                <caption class="biz-note" style="caption-side: bottom; text-align: left; padding-top: 6px;">Sursa: <a href="https://www.onrc.ro/index.php/ro/statistici" rel="noopener" target="_blank">ONRC, statistici lunare</a>, date până la {{ payload.period_end[8:10] }}.{{ payload.period_end[5:7] }}.{{ payload.period_end[:4] }}. Variația e calculată de noi față de aceeași perioadă din {{ year - 1 }}.</caption>
+                <thead><tr><th scope="col">Indicator</th><th scope="col">{{ ytd_label }}</th><th scope="col">Aceeași perioadă {{ year - 1 }}</th><th scope="col">Variație Brașov</th><th scope="col">Variație România</th><th scope="col">Doar {{ month_label }}</th></tr></thead>
+                <tbody>
+                {% for r in rows %}
+                  <tr><td>{{ r.label }}</td><td>{{ fmt_int(r.ytd) }}</td><td>{{ fmt_int(r.ytd_prev) }}</td><td>{{ delta(r.change, bad=(r.key != 'inmatriculari')) }}</td><td>{{ delta(r.national_change, bad=(r.key != 'inmatriculari')) }}</td><td>{{ fmt_int(r.month) }}</td></tr>
+                {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            <div class="biz-h3s">
+            {% for r in rows %}
+              <h3>{{ {'inmatriculari': 'Firme noi în Brașov', 'radieri': 'Firme radiate în Brașov', 'dizolvari': 'Firme dizolvate în Brașov', 'suspendari': 'Activități suspendate în Brașov', 'insolvente': 'Insolvențe firme Brașov'}.get(r.key, r.label) }}</h3>
+              <p>{{ fmt_int(r.ytd) }} în {{ ytd_label }}, {{ fmt_pct(r.change) }} față de aceeași perioadă din {{ year - 1 }} ({{ fmt_int(r.ytd_prev) }}){% if r.national_change is not none %}; la nivel național {{ fmt_pct(r.national_change) }}{% endif %}. Doar în {{ month_label }}: {{ fmt_int(r.month) }}.</p>
+            {% endfor %}
+            </div>
+            <p class="biz-note">{% if reg_rank[0] %}Brașovul e pe locul {{ reg_rank[0] }} din {{ reg_rank[1] }} de județe la înmatriculări (fără București){% if act_rank[0] %} și pe locul {{ act_rank[0] }} la numărul de profesioniști activi{% endif %}. {% endif %}
+            {% if forms %}Pe forme de organizare:{% for f in forms %} {{ fmt_int(f.ytd) }} {{ f.label }} ({{ fmt_pct(f.change) }}){{ ',' if not loop.last else '.' }}{% endfor %}{% endif %}
+            {% if active %}Dintre profesioniștii activi, {{ fmt_int(active.pj) }} sunt persoane juridice ({{ fmt_pct(active.pj_change) }}) și {{ fmt_int(active.pf) }} sunt PFA, II și IF ({{ fmt_pct(active.pf_change) }}).{% endif %}</p>
+            {% if peers|length > 1 %}
+            <h3>Brașovul față de județele vecine și cele mari</h3>
+            <div class="biz-table-wrap">
+              <table class="biz-table">
+                <thead><tr><th scope="col">Județ</th><th scope="col">Înmatriculări {{ ytd_label }}</th><th scope="col">Variație</th><th scope="col">Insolvențe</th><th scope="col">Variație</th><th scope="col">Profesioniști activi</th></tr></thead>
+                <tbody>
+                {% for p in peers %}
+                  <tr class="{{ 'self' if loop.first }}"><td>{{ p.name }}</td><td>{{ fmt_int(p.reg) }}</td><td>{{ delta(p.reg_change) }}</td><td>{{ fmt_int(p.ins) }}</td><td>{{ delta(p.ins_change, bad=True) }}</td><td>{{ fmt_int(p.active) }}</td></tr>
+                {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% endif %}
+            <p class="biz-note">Datele lunare pentru Brașov și România: <a href="{{ hub_path }}/date-onrc-brasov.csv">descarcă CSV</a> (sursa: fișierele ONRC).</p>
+          </details>
+        {% else %}
+          <p class="biz-note">Datele ONRC se încarcă la prima actualizare.</p>
+        {% endif %}
+        </div>
+
+        <div class="hub-panel" id="p-lic">
+          <form class="biz-filter" method="get" action="{{ lic_path }}">
+            <label for="biz-loc">Ce se întâmplă în localitatea ta</label>
+            <select id="biz-loc" name="localitate" onchange="if(this.value)this.form.submit()">
+              <option value="">Alege localitatea…</option>
+              {% for u in localitati %}{% set n = lic_counts_by_loc.get(u.slug, 0) %}<option value="{{ u.slug }}">{{ u.title }}{% if n %} ({{ n }} {{ 'anunț' if n == 1 else 'anunțuri' }}){% endif %}</option>{% endfor %}
+            </select>
+            <button type="submit">Vezi anunțurile</button>
+          </form>
+          <div class="hub-grid">
+            <div class="biz-section" id="anunturi-primarii">
+              <h2>Achizițiile și licitațiile primăriilor din județ</h2>
+              {% if lic_report.places %}
+              <ul class="biz-chips">{% for name, n, slug in lic_report.places %}<li><a href="{{ lic_path }}/{{ slug }}">{{ name }} <b>{{ n }}</b></a></li>{% endfor %}</ul>
+              {% endif %}
+              {% if lic.achizitii or lic.terenuri %}
+              <ul class="biz-list">
+                {% for i in lic.achizitii[:4] %}<li><a href="{{ i.url }}" rel="noopener nofollow" target="_blank">{{ i.title }}</a><span class="meta"><span class="kp-chip t-achizitie">Achiziție</span> {{ i.place }}{% if i.when %} · {{ i.when[8:10] }}.{{ i.when[5:7] }}{% endif %}</span></li>{% endfor %}
+                {% for i in lic.terenuri[:2] %}<li><a href="{{ i.url }}" rel="noopener nofollow" target="_blank">{{ i.title }}</a><span class="meta"><span class="kp-chip t-teren">Teren</span> {{ i.place }}{% if i.when %} · {{ i.when[8:10] }}.{{ i.when[5:7] }}{% endif %}</span></li>{% endfor %}
+              </ul>
+              {% endif %}
+              <p class="biz-note">Acum: {{ plural(lic_counts.achizitii, 'cerere de ofertă sau licitație', 'cereri de ofertă și licitații') }} de la primării, {{ plural(lic_counts.terenuri, 'teren', 'terenuri') }} și {{ plural(lic_counts.anaf, 'bun ANAF', 'bunuri ANAF') }}{% if lic_report.anaf_types %} ({% for t, n in lic_report.anaf_types[:3] %}{{ t|lower }}: {{ n }}{{ ', ' if not loop.last }}{% endfor %}){% endif %}.</p>
+              <a class="biz-more" href="{{ lic_path }}">Vezi toate licitațiile pe hartă →</a>
+            </div>
+            <div class="biz-section" id="licitatii">
+              <h2>Primăria Brașov: proiecte HCL și licitații</h2>
+              {% set open_docs = pb.hcl_open + pb.lic_open %}
+              {% if open_docs %}
+              <ul class="biz-list">
+                {% for d in open_docs[:6] %}<li><a href="{{ d.url }}" rel="noopener" target="_blank">{{ d.title }}</a><span class="meta"><span class="kp-chip {{ 't-achizitie' if d.kind == 'hcl' else 't-teren' }}">{{ 'Proiect HCL' if d.kind == 'hcl' else 'Licitație' if d.kind == 'licitatie' else 'Achiziție' }}</span> termen {{ d.deadline[8:10] }}.{{ d.deadline[5:7] }}.{{ d.deadline[:4] }}{% if d.days_left is defined %} · {{ 'azi' if d.days_left == 0 else plural(d.days_left, 'zi', 'zile') ~ ' rămase' }}{% endif %}</span></li>{% endfor %}
+              </ul>
+              {% else %}
+              <p class="biz-note">Acum nu e niciun proiect de hotărâre cu termen de propuneri deschis și nicio licitație deschisă.</p>
+              {% endif %}
+              {% if pb.hcl_decided %}<p class="biz-note">Ultima decizie: {{ pb.hcl_decided[0].title[:110] }}{{ '…' if pb.hcl_decided[0].title|length > 110 }} ({{ pb.hcl_decided[0].status|lower }}).</p>{% endif %}
+              <a class="biz-more" href="{{ primaria_path }}">Hotărâri, proiecte și licitații →</a>
+            </div>
+            <div class="biz-section" id="anaf">
+              <h2>Bunuri scoase la licitație de ANAF în județ</h2>
+              {% if lic.anaf %}
+              <ul class="biz-list">
+                {% for i in lic.anaf[:5] %}<li><a href="{{ i.url }}" rel="noopener nofollow" target="_blank">{{ i.title }}</a><span class="meta"><span class="kp-chip t-anaf">ANAF</span> {{ i.place }}{% if i.when %} · {{ i.when[8:10] }}.{{ i.when[5:7] }}{% endif %}</span></li>{% endfor %}
+              </ul>
+              {% else %}
+              <p class="biz-note">Acum nu e niciun bun ANAF scos la licitație în județ.</p>
+              {% endif %}
+              <a class="biz-more" href="{{ lic_path }}#anaf">Toate bunurile ANAF →</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="hub-panel" id="p-nou">
+          <div class="hub-grid">
+            {% if reports %}
+            <div class="biz-section" id="rapoarte">
+              <h2>Rapoartele lunare KronPapir</h2>
+              <ul class="biz-list">
+                {% for a in reports %}<li><a href="{{ a|article_url }}">{{ a.title }}</a><span class="meta">{{ a.date|ro_datetime }}</span></li>{% endfor %}
+              </ul>
+            </div>
+            {% endif %}
+            {% if news %}
+            <div class="biz-section" id="stiri">
+              <h2>Știri economice din Brașov</h2>
+              <ul class="biz-list">
+                {% for a in news %}<li><a href="{{ a|article_url }}">{{ a.title }}</a><span class="meta">{{ a.source }} · {{ a.date|ro_datetime }}</span></li>{% endfor %}
+              </ul>
+            </div>
+            {% endif %}
+            {% if not reports and not news %}<p class="biz-note">Încă nu avem rapoarte sau știri economice.</p>{% endif %}
+          </div>
+        </div>
+      </div>
+
+      <p class="biz-note">Cifrele vin din surse oficiale (Registrul Comerțului, site-urile primăriilor, ANAF); noi doar le adunăm, le comparăm și le punem în grafice. Cum lucrăm: <a href="/surse">sursele noastre</a> și <a href="/politica-editoriala">politica editorială</a>. Ai o firmă în Brașov și vrei să ne semnalezi ceva? <a href="/contact">Scrie-ne</a>.</p>
+    </section>
+  </div>
+</div>
+<script>
+(function () {
+  var map = {firme: 't-firme', sanatate: 't-firme', evolutie: 't-firme', judete: 't-firme',
+             'anunturi-primarii': 't-lic', licitatii: 't-lic', anaf: 't-lic', rapoarte: 't-nou', stiri: 't-nou'};
+  function open() { var t = map[location.hash.slice(1)]; if (t) document.getElementById(t).checked = true; }
+  open(); window.addEventListener('hashchange', open);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}Sursele noastre - KronPapir{% endblock %}
+
+{% block meta_description %}
+<meta name="description" content="Din ce publicații și instituții preia KronPapir știri, cum le citează, cum verifică faptele și cum evită să publice aceeași știre de două ori.">
+{% endblock %}
+
+{% block content %}
+
+<div class="main-container">
+  <article style="max-width: 800px;">
+    <header class="article-header">
+      <h1 class="article-title">Sursele noastre</h1>
+      <p style="color: var(--text-secondary); font-size: 0.95rem;">Ultima actualizare: {{ updated_label }}</p>
+    </header>
+
+    <div class="article-body">
+      <p>O parte din știrile de pe KronPapir pornesc de la articolele altor publicații. Pe această pagină găsești care sunt ele, cum le citez și ce verificăm înainte de publicare. Regulile generale sunt în <a href="/politica-editoriala">politica editorială</a>.</p>
+
+      <h2>Date oficiale</h2>
+      <ul>
+        <li><strong>Primăria Brașov</strong>, <a href="https://www.brasovcity.ro/consiliul-local/proiecte-de-hotarare-dezbatere-publica" rel="noopener" target="_blank">proiectele de hotărâre în dezbatere publică</a> (cu perioada în care se pot trimite propuneri și ce s-a decis apoi: aprobat, respins sau retras), <a href="https://www.brasovcity.ro/primaria/licitatii-publice-vanzare/" rel="noopener" target="_blank">licitațiile de vânzare și închiriere</a> și <a href="https://www.brasovcity.ro/primaria/achizitii/" rel="noopener" target="_blank">achizițiile</a>, verificate de două ori pe zi. Preluăm doar documentele încă deschise și dăm link la fiecare.</li>
+        <li><strong>ONRC (Registrul Comerțului)</strong>, <a href="https://www.onrc.ro/index.php/ro/statistici" rel="noopener" target="_blank">statisticile lunare pe județe</a>: înmatriculări, radieri, dizolvări, suspendări, insolvențe și profesioniști activi. Le preluăm o dată pe zi, copiem cifrele exact și calculăm doar variațiile față de anul trecut. Vezi <a href="/afaceri-brasov">Afaceri în Brașov</a>.</li>
+      <li><strong>Site-urile celor 58 de primării din județul Brașov</strong>: pagina de anunțuri a fiecăreia, vizitată o dată pe zi. Reținem doar titlul și linkul anunțurilor de achiziții și de vânzare a terenurilor, fără documente și fără date de contact. Vezi <a href="/afaceri-brasov/licitatii">Licitații și achiziții</a>.</li>
+      <li><strong>ANAF, <a href="https://elicitatii.anaf.ro" rel="noopener" target="_blank">elicitatii.anaf.ro</a></strong>: doar sitemap-ul și fluxurile RSS pe care platforma le oferă pentru distribuire (termenii ei nu permit colectarea paginilor). Păstrăm bunurile a căror descriere pomenește o localitate din județul Brașov.</li>
+      <li><strong>Harta localităților</strong> de pe pagina de licitații: limitele administrative ale celor 58 de UAT-uri din <a href="https://www.geoboundaries.org" rel="noopener" target="_blank">geoBoundaries</a> (date ANCPI, licență CC BY 4.0), simplificate de noi pentru afișare.</li>
+      <li><strong>ANOFM / AJOFM Brașov</strong>, <a href="https://mediere.anofm.ro/app/module/mediere/jobs" rel="noopener" target="_blank">mediere.anofm.ro</a>: ofertele de muncă din județ, preluate de două ori pe zi. Fiecare ofertă trimite la anunțul oficial. Vezi <a href="/locuri-de-munca-brasov">Locuri de muncă Brașov</a>.</li>
+      </ul>
+
+      <h2>Publicații din care preluăm</h2>
+      <p>Numărul arată câte articole am publicat pornind de la fiecare sursă în ultimele 30 de zile.</p>
+      <table>
+        <thead><tr><th>Publicație</th><th>Tip</th><th>Articole (30 de zile)</th></tr></thead>
+        <tbody>
+          {% for s in sources %}
+          <tr>
+            <td><a href="{{ s.url }}" rel="noopener" target="_blank">{{ s.name }}</a>{% if s.description %}<br><small>{{ s.description }}</small>{% endif %}</td>
+            <td>{{ 'locală' if s.local else 'națională' }}</td>
+            <td>{{ s.count }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+
+      <h2>Cum le citez</h2>
+      <ul>
+        <li>Fiecare articol preluat are numele publicației și un link vizibil spre articolul original („Vezi sursa originală”).</li>
+        <li>Nu folosim fotografiile altor publicații. Pozele de pe site sunt ale noastre, ilustrații generate de AI (marcate „Ilustrație generată de AI”) sau fotografii cu licență liberă de pe Wikimedia Commons, marcate „Foto ilustrativă”, cu autorul și licența.</li>
+        <li>Când mai multe publicații relatează aceeași știre, o publicăm o singură dată și le menționăm pe toate („Au relatat și: …”).{% if merged %} În ultimele 30 de zile am comasat astfel {{ merged }} {{ 'articol dublat' if merged == 1 else 'articole dublate' }}.{% endif %}</li>
+      </ul>
+
+      <h2>Ce verificăm înainte de publicare</h2>
+      <ul>
+        <li><strong>Cifrele:</strong> orice număr din articolul nostru trebuie să apară în textul sursă. Dacă apare o cifră care nu e în sursă, articolul se reface o dată, iar dacă greșeala rămâne, nu se publică.</li>
+        <li><strong>Faptele:</strong> un editor automat (inteligență artificială) compară fiecare afirmație cu sursa și dă un scor de la 1 la 10. Sub 8, articolul așteaptă verificarea editorului uman.</li>
+        <li><strong>Subiectele sensibile</strong> (politică, accidente, infracțiuni, sănătate, persoane identificabile) nu se publică fără editorul uman.</li>
+        <li><strong>Duplicatele:</strong> comparăm fiecare știre nouă cu ce am publicat în ultimele zile, ca aceeași întâmplare să nu apară de două ori.</li>
+      </ul>
+
+      <h2>Pentru publicații</h2>
+      <p>Dacă reprezinți una dintre publicațiile de mai sus și vrei să nu mai fii preluat, să fii citat altfel sau ai găsit o greșeală într-un articol pornit de la textul tău, scrie-ne la <a href="mailto:redactia@kronpapir.ro">redactia@kronpapir.ro</a>.</p>
+    </div>
+  </article>
+</div>
+
+{% endblock %}

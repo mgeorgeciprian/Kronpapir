@@ -21,6 +21,55 @@ except ImportError:
 logger = logging.getLogger("KronPapir.Rewriter")
 
 
+# Scheme JSON: API-ul garantează un răspuns valid, inclusiv cu ghilimele în HTML
+_TEXT = {"type": "string"}
+_KEYWORDS = {"type": "array", "items": {"type": "string"}}
+EDITORIAL_SCHEMA = {
+    "type": "object",
+    "properties": {"title": _TEXT, "seo_title": _TEXT, "content": _TEXT,
+                   "meta_description": _TEXT, "slug": _TEXT, "keywords": _KEYWORDS},
+    "required": ["title", "seo_title", "content", "meta_description", "slug", "keywords"],
+    "additionalProperties": False,
+}
+ARTICLE_SCHEMA = {
+    "type": "object",
+    "properties": {**EDITORIAL_SCHEMA["properties"], "category": _TEXT, "type": _TEXT},
+    "required": EDITORIAL_SCHEMA["required"] + ["category", "type"],
+    "additionalProperties": False,
+}
+
+
+
+EDITORIAL_SOURCE_CHARS = 3000
+EDITORIAL_MIN_CHARS = 400  # știrile mai scurte (doar titlu și o frază) nu intră în editorial
+
+
+def editorial_text(article):
+    """Textul simplu al unei știri pentru editorial (fără HTML)."""
+    import re as _re
+    raw = article.get('content') or article.get('text') or article.get('original_text') or ''
+    return _re.sub(r'\s+', ' ', _re.sub(r'<[^>]+>', ' ', raw)).strip()
+
+
+
+def _record_cost(agent, model, message):
+    """Trece costul apelului în registrul din data/costs/ (evidența; plafonul se verifică în _budget_ok)."""
+    try:
+        from ai import costs
+        costs.record(agent, model, message.usage, datetime.now())
+    except Exception as e:  # evidența costurilor nu are voie să oprească rescrierea
+        logger.warning(f"Costul apelului nu s-a putut înregistra: {e}")
+
+
+def _budget_ok(agent, model):
+    """Plafonul lunar din config/agents.yaml: la 80% alertă pentru George, la 100% nu mai apelăm API-ul."""
+    from ai import costs
+    try:
+        return costs.allowed(agent, model)
+    except Exception as e:  # o eroare a evidenței (fișier, config) nu oprește redacția; o vedem în log
+        logger.warning(f"Plafonul nu s-a putut verifica: {e}")
+        return True
+
 class ArticleRewriter:
     """
     Rescrie articole folosind Claude AI cu stil de jurnalist local.
@@ -144,25 +193,31 @@ class ArticleRewriter:
         except json.JSONDecodeError:
             pass
 
-        # Last resort: extract fields manually with regex
-        try:
-            import re as _re_json
-            fields = {}
-            for key in ['title', 'seo_title', 'content', 'meta_description', 'slug', 'category', 'type']:
-                match = _re_json.search(rf'"{key}"\s*:\s*"((?:[^"\\]|\\.)*)"', json_str, _re_json.DOTALL)
-                if match:
-                    fields[key] = match.group(1).replace('\\n', '\n').replace('\\"', '"')
-            kw_match = _re_json.search(r'"keywords"\s*:\s*\[(.*?)\]', json_str, _re_json.DOTALL)
-            if kw_match:
-                fields['keywords'] = _re_json.findall(r'"([^"]*)"', kw_match.group(1))
-            if fields.get('title') and fields.get('content'):
-                logger.warning("⚠️  JSON reparat cu regex extraction")
-                return fields
-        except Exception:
-            pass
-
         logger.error(f"❌ JSON imposibil de reparat")
         logger.debug(f"Răspuns: {json_str[:300]}...")
+        return None
+
+    def _request_json(self, prompt: str, schema: Dict[str, Any],
+                      model: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """Cere lui Claude un JSON după schemă, cu o reîncercare. None dacă eșuează."""
+        model = model or self.model
+        if not _budget_ok("jurnalist", model):
+            return None
+        for attempt in (1, 2):
+            self._rate_limit()
+            message = self.client.messages.create(
+                model=model,
+                max_tokens=16000,  # include și gândirea modelului (Sonnet 5.5 gândește implicit)
+                output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
+                messages=[{"role": "user", "content": prompt}],
+            )
+            _record_cost("jurnalist", model, message)
+            if message.stop_reason == "end_turn":
+                text = next((b.text for b in message.content if b.type == "text"), "")
+                result = self._parse_json_response(text)
+                if result:
+                    return result
+            logger.warning(f"⚠️  Răspuns neutilizabil (încercarea {attempt}, stop: {message.stop_reason})")
         return None
 
     def _rate_limit(self):
@@ -171,6 +226,45 @@ class ArticleRewriter:
         if elapsed < self.rate_limit_delay:
             time.sleep(self.rate_limit_delay - elapsed)
         self.last_api_call = time.time()
+
+    def _build_summary_prompt(self, article: Dict[str, Any]) -> str:
+        """Rezumat scurt pentru știrile altor publicații (CLAUDE.md, regula 5): ~120 de cuvinte și link."""
+        title = article.get('title', 'Fără titlu')
+        content = article.get('content') or article.get('text') or article.get('original_text', '')
+        source = article.get('source', 'Necunoscut')
+        url = article.get('url', '')
+        return f"""Scrii pentru Redacția KronPapir (kronpapir.ro), site de știri locale din Brașov. Nu semnezi cu un nume.
+
+SARCINA: un REZUMAT SCURT al articolului publicat de {source}, cu link la articolul complet. Nu rescrii articolul: spui pe scurt ce s-a întâmplat și ce înseamnă pentru cititor, ca cine vrea detalii să meargă la sursă.
+
+REGULI DE ADEVĂR (mai presus de orice):
+- Folosești DOAR faptele din articolul sursă. Nu inventezi și nu adaugi nimic: nici cifre, nici nume, nici citate, nici context din cunoștințele tale.
+- Orice număr din rezumat trebuie să apară în sursă. Fiecare rezumat trece printr-un fact-check automat care respinge orice cifră sau afirmație care nu e în sursă.
+- Nu copia fraze întregi din sursă. Spune cu cuvintele tale.
+
+STRUCTURA (HTML):
+1. <p> Primul paragraf: ce, cine, când, unde, cu atribuirea „potrivit {source}” sau „scrie {source}”.
+2. <p> Un paragraf cu detaliile esențiale (cel mult 3 fapte).
+3. Doar dacă sursa spune concret ce are cititorul de făcut sau ce se schimbă pentru el (termen, adresă, program, restricție): <div class="local-impact"><h2>Ce înseamnă pentru tine</h2><p>…</p></div>. Altfel lași secțiunea afară.
+4. <p class="sursa-completa">Citește articolul complet pe <a href="{url}" target="_blank" rel="noopener">{source}</a>.</p>
+
+LUNGIME: 80–150 de cuvinte în total. Nu mai mult.
+
+STIL: română corectă, cu ș și ț; fraze clare, fără clișee („în concluzie”, „este important de menționat”), fără clickbait, fără limbaj vulgar. Titlul spune exact ce s-a întâmplat.
+
+ANUL CURENT: {datetime.now().year} (doar ca reper). Nu adăuga anul în titlu sau text dacă sursa nu îl spune.
+
+SEO: title 50–60 de caractere; seo_title cu „| KronPapir.ro” la final; meta_description 140–160 de caractere; slug de 4–6 cuvinte fără diacritice; 4–6 cuvinte cheie.
+CATEGORIE: una din local, national, politica, economie, cultura, sport, sanatate, social, mediu, tehnologie, accidente, evenimente.
+TIP: "local" dacă e despre județul Brașov, altfel "national".
+
+ARTICOL SURSĂ:
+Titlu: {title}
+Sursă: {source}
+URL: {url}
+Conținut: {content}
+
+Returnează JSON cu: title, seo_title, content (HTML-ul de mai sus), meta_description, slug, keywords, category, type."""
 
     def _build_prompt(self, article: Dict[str, Any]) -> str:
         """
@@ -182,20 +276,35 @@ class ArticleRewriter:
         Returns:
             Prompt complet pentru Claude
         """
+        if article.get('source_kind') != 'oficial':
+            prompt = self._build_summary_prompt(article)
+        else:
+            prompt = self._build_full_prompt(article)
+        feedback = article.get('_factcheck_feedback')
+        if feedback:
+            prompt += ("\n\nCORECTURĂ CERUTĂ DE FACT-CHECK (încercarea anterioară a fost respinsă): "
+                       + feedback + "\nScrie din nou textul fără aceste probleme.")
+        return prompt
+
+    def _build_full_prompt(self, article: Dict[str, Any]) -> str:
+        """Articol complet: doar pentru sursele oficiale (comunicate, anunțuri ale instituțiilor)."""
         title = article.get('title', 'Fără titlu')
         content = article.get('content') or article.get('text') or article.get('original_text', '')
         source = article.get('source', 'Necunoscut')
         url = article.get('url', '')
 
-        prompt = f"""Scrii pentru redacția KronPapir.ro, publicație locală din Brașov. Cunoști orașul și comunitatea. Nu pretinzi experiențe personale sau o biografie: ești vocea redacției.
+        prompt = f"""Scrii pentru Redacția KronPapir (kronpapir.ro), ziarul online local al Brașovului. Nu ești o persoană anume și nu semnezi cu un nume.
 
-MISIUNEA TA: Folosind informația din articolul de mai jos ca punct de plecare, scrie un ARTICOL EDITORIAL ORIGINAL. Nu parafraza — creează conținut nou cu perspectivă, analiză și valoare adăugată pentru cititorii din Brașov.
+REGULĂ DE ADEVĂR (mai presus de orice altă instrucțiune de mai jos): folosești DOAR faptele din articolul sursă. Nu inventezi cifre, nume, citate, scene, întâmplări sau experiențe personale. Dacă o informație nu e în sursă, nu o scrii.
+CIFRELE: orice număr din articolul tău (sume, prețuri, distanțe, durate, procente, populații, ore, date) trebuie să apară în sursă. Nu estima și nu adăuga cifre „de context” din cunoștințele tale (de exemplu cât costă un aparat, câți kilometri are un ocol, câți locuitori are un oraș). Fiecare articol trece printr-un fact-check automat care respinge orice cifră care nu e în sursă. Valoarea adăugată vine din explicații practice și din ordinea clară a faptelor, nu din cifre noi. Nu calcula tu totaluri, sume, medii sau numărul elementelor dintr-o listă (de exemplu „22 de spații”, „peste 10 adrese”): dacă sursa nu dă totalul, scrie fără el („mai multe spații”).
+
+MISIUNEA TA: Textul de mai jos e un comunicat sau un anunț oficial al unei instituții publice. Scrie un articol de știri care îl explică pe înțelesul brașovenilor: ce se întâmplă, unde, când, pe cine afectează și ce au de făcut. Nu copia formulările de comunicat și nu prelua tonul laudativ al instituției („municipalitatea se mândrește”); păstrează doar faptele. Atribuie clar sursa („anunță Primăria Brașov”).
 
 PERSONALITATE:
-- Scrii ca un om, nu ca un robot. Ai opinii, observații, umor uscat ardelenesc
+- Scrii natural, nu ca un robot, cu observații sobre și argumentate din fapte
 - Folosești expresii naturale ocazional: un "mă rog", "ce să zic", "hai că" — dar NU în deschidere și nu repetate. Sunt sare, nu mâncare.
 - INTERZIS să începi articolul cu "Stai...", "Stai să...", "Stai că...", "Stai puțin", "Stai aşa", "Stai ață". Sună a clișeu de AI. Deschide cu un fapt, o scenă, o întrebare, un detaliu — orice altceva.
-- Alternezi între informație factuală și comentariu personal
+- Separi clar faptele (din sursă) de explicațiile pentru cititor
 - NU folosești cuvinte de lemn: "în cadrul", "cu privire la", "totodată", "în acest context"
 - NU începi cu "În ultimele zile..." sau "Recent, autoritățile..."
 - Variezi lungimea propozițiilor. Unele scurte. Sec. Altele mai lungi.
@@ -216,29 +325,24 @@ LIMBA ROMÂNĂ CORECTĂ — Ești absolvent de jurnalism, nu scrii cu greșeli:
 - Verifică fiecare propoziție: subiectul și predicatul trebuie să fie în acord (număr, gen)
 - Scrii ca un profesionist cu facultate de jurnalism, nu ca un mesaj de pe Facebook
 
-ANUL CURENT: {datetime.now().year}. Folosește anul corect în text, titlu și slug. NU inventa ani din trecut.
+ANUL CURENT: {datetime.now().year} (doar ca reper pentru „astăzi”, „luna viitoare”). Nu adăuga anul în titlu, text sau slug dacă sursa nu îl spune.
 
 STRUCTURA OBLIGATORIE A ARTICOLULUI (în HTML):
 
 1. <div class="tldr"> — "Pe scurt" (3 bullet points cu esența știrii, max 15 cuvinte fiecare)
 
 2. CORPUL ARTICOLULUI (rescris complet, cu perspectivă proprie):
-   - Primul paragraf: un unghi uman, o scenă, o întrebare — NU începe cu fapte seci
+   - Primul paragraf răspunde direct: ce, cine, când, cât, unde
    - Dezvoltă povestea cu context: de ce s-a ajuns aici, ce s-a întâmplat înainte
-   - Adaugă perspectivă personală: "Dacă treci pe acolo dimineața...", "Oricine a stat la coadă la X știe că..."
+   - Explică ce înseamnă pentru cititor, doar pe baza faptelor din sursă
    - Structurează cu <h2> subtitluri naturale (nu "Secțiunea 1", ci titluri descriptive)
 
-3. <div class="local-impact"> — "De ce contează pentru Brașov" (sau pentru România, dacă e știre națională):
-   - 2-3 paragrafe cu impact concret, local, pentru cititori
-   - Conectează știrea cu realitatea zilnică din Brașov/România
-   - Adaugă context pe care doar un local îl știe
+3. <div class="local-impact"> — "Ce înseamnă pentru tine": DOAR ce reiese direct din sursă (termene, restricții, program, unde te adresezi, cine e afectat). Fără aprecieri de tipul „strada e îndrăgită de turiști” dacă sursa nu le spune. Dacă sursa nu oferă nimic concret, lași secțiunea afară.
 
-4. <div class="faq"> — "Întrebări frecvente" (2-3 întrebări + răspunsuri scurte):
-   - Întrebări pe care un cititor normal le-ar pune
-   - Răspunsuri concrete, 2-3 propoziții fiecare
-   - Schema FAQ ajută SEO
+4. <div class="faq"> — "Întrebări frecvente": DOAR întrebări la care sursa are răspuns explicit (2-3). Dacă nu sunt, lași secțiunea afară.
 
-LUNGIME TOTALĂ: 600-900 cuvinte (articol substanțial, nu rezumat)
+LUNGIME: cât e nevoie ca să spui faptele din sursă clar, de obicei 250-500 de cuvinte. Nu lungi textul cu descrieri, aprecieri sau context care nu sunt în sursă: fact-check-ul respinge orice afirmație care nu e în comunicat.
+TITLUL spune ce se întâmplă acum (de exemplu „Au început lucrările”), nu un rezultat viitor prezentat ca fapt.
 
 OPTIMIZARE SEO:
 - Titlu: 50-60 caractere, captivant, include context local dacă e cazul
@@ -252,8 +356,8 @@ CATEGORIZARE: Alege UNA din: local, national, politica, economie, cultura, sport
 TIPUL: "local" dacă e legat de Brașov/județul Brașov, "national" dacă e interes general
 
 GEOGRAFIE JUDEȚUL BRAȘOV — OBLIGATORIU de respectat, NU inventa informații despre localități:
-- MUNICIPII: Brașov (circa 250.000 loc., reședință de județ), Săcele (circa 36.000 loc., al doilea oraș ca mărime), Făgăraș (circa 30.000 loc., centru industrial), Codlea (circa 25.000 loc.)
-- ORAȘE: Râșnov (circa 17.000 loc., stațiune turistică lângă Bran), Zărnești (circa 23.000 loc., poarta Parcului Național Piatra Craiului), Predeal (circa 5.000 loc., stațiune montană la cea mai mare altitudine din România), Victoria (circa 7.000 loc., oraș industrial la poalele Munților Făgăraș), Rupea (circa 5.500 loc., cetate medievală), Ghimbav (circa 8.000 loc., zona industrială/aeroport)
+- MUNICIPII: Brașov (reședință de județ), Săcele (al doilea oraș ca mărime), Făgăraș (centru industrial), Codlea
+- ORAȘE: Râșnov (stațiune turistică lângă Bran), Zărnești (poarta Parcului Național Piatra Craiului), Predeal (stațiune montană la cea mai mare altitudine din România), Victoria (oraș industrial la poalele Munților Făgăraș), Rupea (cetate medievală), Ghimbav (zona industrială/aeroport)
 - Săcele este MUNICIPIU, nu comună și nu sat. Are 4 cartiere istorice (Baciu, Gârcini, Cernatu, Turcheș) și Electroprecizia ca zonă industrială.
 - OBIECTIVE TURISTICE — localizare corectă:
   * Canionul 7 Scări se află pe teritoriul municipiului SĂCELE (nu Zărnești!), în Munții Piatra Mare
@@ -318,33 +422,10 @@ Returnează DOAR un obiect JSON valid (fără markdown, fără ```):
             # Call Claude
             logger.debug(f"📝 Rescript articol: {raw_article.get('title', 'Necunoscut')[:50]}...")
 
-            message = self.client.messages.create(
-                model=self.model,
-                max_tokens=8192,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ]
-            )
-
-            # Parse response
-            response_text = message.content[0].text.strip()
-
-            # Extrage JSON din răspuns cu repair logic
-            rewritten = self._parse_json_response(response_text)
+            rewritten = self._request_json(prompt, ARTICLE_SCHEMA)
             if rewritten is None:
-                # Retry once — AI models are non-deterministic
-                logger.warning("⚠️  Prima încercare eșuată, reîncerc...")
-                self._rate_limit()
-                message = self.client.messages.create(
-                    model=self.model,
-                    max_tokens=8192,
-                    messages=[{"role": "user", "content": prompt}]
-                )
-                response_text = message.content[0].text.strip()
-                rewritten = self._parse_json_response(response_text)
-                if rewritten is None:
-                    logger.error(f"❌ JSON invalid după retry pentru: {raw_article.get('title', 'Necunoscut')}")
-                    return None
+                logger.error(f"❌ JSON invalid după retry pentru: {raw_article.get('title', 'Necunoscut')[:50]}")
+                return None
 
             # Validează câmpuri obligatorii
             required_fields = ['title', 'content', 'category', 'type', 'seo_title', 'meta_description', 'slug', 'keywords']
@@ -402,6 +483,8 @@ Returnează DOAR un obiect JSON valid (fără markdown, fără ```):
                 'category': rewritten['category'].lower(),
                 'type': rewritten['type'].lower(),
                 'source': raw_article.get('source', 'Necunoscut'),
+                'source_title': raw_article.get('title', ''),
+                'format': 'articol' if raw_article.get('source_kind') == 'oficial' else 'rezumat',
                 'url': raw_article.get('url', ''),
                 'image': raw_article.get('image_url') or raw_article.get('image', ''),
                 'date': raw_article.get('date') or raw_article.get('published') or datetime.now().isoformat(),
@@ -472,16 +555,22 @@ Returnează DOAR un obiect JSON valid (fără markdown, fără ```):
         if not articles:
             logger.warning("⚠️  Nu sunt articole pentru editorial.")
             return None
+        articles = [a for a in articles if len(editorial_text(a)) >= EDITORIAL_MIN_CHARS]
+        if len(articles) < 3:
+            logger.warning(f"⚠️  Doar {len(articles)} știri cu text suficient; nu scriu editorialul.")
+            return None
 
         # Construiesc rezumatul știrilor pentru prompt
         stiri_text = ""
         sources_list = []
+        sources_detail = []
         for i, art in enumerate(articles, 1):
             title = art.get('title', 'Fără titlu')
-            content = (art.get('content') or art.get('text') or '')[:500]
+            content = editorial_text(art)[:EDITORIAL_SOURCE_CHARS]
             source = art.get('source', 'Necunoscut')
-            stiri_text += f"\n--- Știrea {i} ---\nTitlu: {title}\nSursă: {source}\nConținut: {content}\n"
+            stiri_text += f"\n--- Știrea {i} ---\nTitlu: {title}\nSursă: {source}\nLink: {art.get('url', '')}\nConținut: {content}\n"
             sources_list.append(source)
+            sources_detail.append({'source': source, 'title': title, 'url': art.get('url', '')})
 
         type_label = "naționale" if editorial_type == "national" else "europene și internaționale"
         type_cat = "national" if editorial_type == "national" else "international"
@@ -490,12 +579,17 @@ Returnează DOAR un obiect JSON valid (fără markdown, fără ```):
 
 MISIUNEA TA: Scrie un EDITORIAL ZILNIC care compilează și analizează cele mai importante știri {type_label} ale zilei. NU copia textele originale — scrie un articol original de analiză.
 
+ADEVĂRUL ÎNAINTE DE TOATE (regula care nu se negociază):
+- Fiecare fapt (nume, funcție, cifră, dată, loc, citat, eveniment) trebuie să fie în textele știrilor de mai jos. Nu adăuga nimic din memorie, nici „context” pe care știrile nu îl dau.
+- Funcțiile oamenilor le scrii exact cum apar în știri. Dacă o știre nu spune funcția cuiva, nu o scrie.
+- O acuzație rămâne acuzație („X susține că…”), nu o prezinți ca fapt.
+- Opinia și interpretarea sunt permise doar formulate clar ca opinie („pare că”, „rămâne de văzut”), fără fapte noi.
+- Nu inventa legături cu Brașovul. Pomenești Brașovul doar dacă o știre vorbește despre el.
+- Dacă o știre are prea puțin text ca să spui ceva sigur, o lași deoparte.
+
 STIL:
-- Stil editorial de analiză — nu doar rezumat, ci și context și perspectivă
-- Conectează știrile între ele unde e posibil
-- Adaugă perspectiva locală (cum afectează Brașovul/România)
-- Ton profesional dar accesibil, cu personalitate
-- Fii obiectiv dar oferă context critic
+- Analiză scurtă, nu doar rezumat: legi știrile între ele doar unde legătura e reală
+- Ton profesional dar accesibil, fără clișee și fără superlative goale
 
 LIMBA ROMÂNĂ CORECTĂ — ai facultate de jurnalism, nu scrii cu greșeli:
 - Acorduri gramaticale corecte: "sunt bani" NU "e bani", "sunt oameni" NU "e oameni", "există probleme" NU "e probleme". Subiect plural = verb la plural. ÎNTOTDEAUNA.
@@ -511,7 +605,7 @@ STRUCTURĂ:
 - Paragraf introductiv cu cele mai importante 2-3 știri
 - Secțiuni <h2> pentru fiecare știre majoră cu analiză scurtă
 - Paragraf final cu perspectivă de ansamblu
-- Lungime totală: 600-900 cuvinte
+- Lungime: 350-600 cuvinte; mai scurt e mai bine decât umplut cu fapte nesigure
 
 SEO:
 - Meta description: 150-160 caractere
@@ -532,25 +626,10 @@ Returnează DOAR un obiect JSON valid (fără markdown, fără ```):
 }}"""
 
         try:
-            self._rate_limit()
-
-            message = self.client.messages.create(
-                model=self.editorial_model,
-                max_tokens=4096,
-                messages=[{"role": "user", "content": prompt}]
-            )
-
-            response_text = message.content[0].text.strip()
-
-            # Parse JSON
-            start_idx = response_text.find('{')
-            end_idx = response_text.rfind('}') + 1
-
-            if start_idx < 0 or end_idx <= start_idx:
-                logger.error("❌ Nu e JSON în răspunsul editorial")
+            rewritten = self._request_json(prompt, EDITORIAL_SCHEMA, model=self.editorial_model)
+            if rewritten is None:
+                logger.error("❌ Editorial fără JSON valid după retry")
                 return None
-
-            rewritten = json.loads(response_text[start_idx:end_idx])
 
             # Construiesc editorialul final
             today = datetime.now().strftime("%Y-%m-%d")
@@ -573,14 +652,13 @@ Returnează DOAR un obiect JSON valid (fără markdown, fără ```):
                 'processed': True,
                 'is_editorial': True,
                 'sources_used': list(set(sources_list)),
+                'sources': sources_detail,
+                '_inputs': list(articles),  # pentru fact-check; nu se salvează
             }
 
             logger.info(f"✅ Editorial {type_label}: {editorial['title'][:50]}...")
             return editorial
 
-        except json.JSONDecodeError as e:
-            logger.error(f"❌ JSON invalid în editorial: {e}")
-            return None
         except Exception as e:
             logger.error(f"❌ Eroare la scrierea editorialului: {e}")
             return None

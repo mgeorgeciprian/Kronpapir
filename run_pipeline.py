@@ -38,6 +38,8 @@ import re
 from datetime import datetime, timedelta
 from collections import defaultdict
 from pathlib import Path
+
+from editorial.geo_scope import scope as geo_scope
 from threading import Thread, Event
 from collections import defaultdict
 
@@ -63,6 +65,44 @@ logging.basicConfig(
     ]
 )
 logger = logging.getLogger("KronPapir")
+
+def fact_check_editorial(editorial, inputs):
+    """Fact-check-ul editorialului față de știrile din care a fost scris. None dacă nu se poate."""
+    if not inputs:
+        return None
+    try:
+        from ai import costs
+        from ai.factcheck_llm import _prompt
+        from anthropic import Anthropic
+        from editorial import review_editorials
+        cfg = costs.settings(review_editorials.AGENT, "claude-sonnet-5-5")
+        result, usd = review_editorials.check(Anthropic(), cfg, _prompt(), editorial, inputs)
+        if result:
+            logger.info(f"   🔎 Fact-check editorial: scor {result['scor']}, "
+                        f"{len(result.get('erori_blocante') or [])} erori ({usd:.3f} USD)")
+        return result
+    except Exception as e:
+        logger.warning(f"   ⚠️ Fact-check editorial eșuat: {e}")
+        return None
+
+
+def save_editorial_draft(editorial):
+    """Editorialele nu se publică niciodată automat: ajung în Ciorne, pentru George, cu fact-check-ul atașat."""
+    from editorial.store import save_draft
+    editorial = dict(editorial)
+    inputs = editorial.pop('_inputs', None) or []
+    editorial['source_type'] = 'editorial'
+    editorial['author'] = 'Redacția KronPapir'
+    reason = 'Editorial: se publică doar după aprobarea editorului.'
+    result = fact_check_editorial(editorial, inputs)
+    if result:
+        editorial['fact_check'] = {k: result.get(k) for k in ('scor', 'erori_blocante', 'recomandari', 'model')}
+        errors = len(result.get('erori_blocante') or [])
+        reason += f" Fact-check automat: scor {result['scor']}/10, {errors} {'eroare' if errors == 1 else 'erori'}."
+    else:
+        reason += " Fact-check automat indisponibil: verifică faptele manual."
+    return save_draft(editorial, reason=reason)
+
 
 # Event pentru oprire gracioasă
 shutdown_event = Event()
@@ -130,114 +170,210 @@ def run_scraping(sources_filter="all"):
         return {"status": "error", "error": str(e)}
 
 
-def normalize_title(title):
-    """Normalize title for comparison."""
-    title = title.lower().strip()
-    title = re.sub(r'[^\w\s]', '', title)  # remove punctuation
-    return set(title.split())
+MAX_STORY_AGE_HOURS = 72
 
 
-def jaccard_similarity(set1, set2):
-    """Calculate Jaccard similarity between two sets."""
-    if not set1 or not set2:
-        return 0.0
-    intersection = set1 & set2
-    union = set1 | set2
-    return len(intersection) / len(union)
+def is_stale(art, now=None):
+    """Știre mai veche de 3 zile după data ei (nu după data fișierului): nu o mai publicăm ca nouă.
 
-
-def deduplicate_articles(processed_dir):
-    """Remove duplicate articles based on title similarity and content overlap.
-
-    Compares article titles using Jaccard similarity on word sets.
-    If two articles have >60% word overlap in titles, they're considered duplicates.
-    Keeps the one with longer content, deletes the other.
+    Excepție: documentele cu termen (licitații, consultări publice) rămân actuale până la termen.
     """
-    logger.info("🔍 Comenzând deduplicare semantică de articole...")
+    now = now or datetime.now()
+    until = str(art.get('relevant_until') or '')[:10]
+    if until:
+        return until < now.date().isoformat()
+    raw = str(art.get('date') or art.get('published') or '')[:19]
+    try:
+        published = datetime.fromisoformat(raw)
+    except ValueError:
+        return False  # fără dată: decide fereastra de 48h a fișierelor
+    now = now or datetime.now()
+    return (now - published.replace(tzinfo=None)).total_seconds() > MAX_STORY_AGE_HOURS * 3600
 
-    articles = {}
-    duplicates_found = 0
-    duplicates_removed = 0
 
-    # Load all articles from processed directory
-    for f in processed_dir.glob("*.json"):
+def seen_article_files():
+    """Fișierele articolelor deja tratate: publicate (data/processed) și ciorne/respinse (data/drafts)."""
+    from editorial import store as editorial_store
+    files = list(PROCESSED_DIR.glob("*.json"))
+    if editorial_store.DRAFTS_DIR.exists():
+        files += list(editorial_store.DRAFTS_DIR.glob("*.json"))
+    return files
+
+
+def load_dedup_index():
+    """Articolele publicate în ultimele zile, pentru verificarea de duplicate (editorial/dedup.py)."""
+    from editorial import dedup
+    published = []
+    for f in seen_article_files():
         try:
             with open(f, 'r', encoding='utf-8') as fh:
-                article = json.load(fh)
-                articles[f] = article
-        except Exception as e:
-            logger.warning(f"⚠️ Eroare la citirea {f.name}: {e}")
+                art = json.load(fh)
+            # ciornele contează (aceeași știre nu se rescrie din nou), cele respinse nu
+            if isinstance(art, dict) and art.get('title') and art.get('status') != 'rejected':
+                published.append(art)
+        except Exception:
             continue
+    return dedup.Index(dedup.recent(published))
 
-    logger.info(f"   Total articole pentru comparare: {len(articles)}")
 
-    # Compare all pairs of articles
-    processed_pairs = set()
-    files_to_delete = []
+def make_dedup_judge():
+    """Redactorul-șef (Claude) pentru perechile la limită; None fără cheie API sau peste plafon."""
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return None
+    try:
+        from ai.dedup_judge import make_judge
+        return make_judge()
+    except Exception as e:
+        logger.warning(f"⚠️ Verificarea AI a duplicatelor nu e disponibilă: {e}")
+        return None
 
-    for file1, art1 in articles.items():
-        title1 = art1.get('title', '')
-        content1 = art1.get('content', '')
 
-        if not title1:
-            continue
-
-        title_set1 = normalize_title(title1)
-
-        for file2, art2 in articles.items():
-            if file1 == file2:
-                continue
-
-            # Avoid comparing same pair twice
-            pair = tuple(sorted([str(file1), str(file2)]))
-            if pair in processed_pairs:
-                continue
-
-            title2 = art2.get('title', '')
-            content2 = art2.get('content', '')
-
-            if not title2:
-                continue
-
-            title_set2 = normalize_title(title2)
-
-            # Check title similarity
-            similarity = jaccard_similarity(title_set1, title_set2)
-
-            if similarity > 0.6:  # >60% word overlap = duplicate
-                duplicates_found += 1
-
-                # Also check content similarity (first 100 chars)
-                content_match = (content1[:100].lower() == content2[:100].lower())
-
-                logger.debug(f"   Posibil duplicat găsit:")
-                logger.debug(f"     - Titlu 1: {title1[:70]}")
-                logger.debug(f"     - Titlu 2: {title2[:70]}")
-                logger.debug(f"     - Asemănare: {similarity:.1%}")
-                logger.debug(f"     - Conținut asemanator: {content_match}")
-
-                # Keep the one with longer content
-                if len(content1) >= len(content2):
-                    files_to_delete.append(file2)
-                    logger.info(f"   Ștergere: {art2.get('title', '')[:60]}")
-                    duplicates_removed += 1
-                else:
-                    files_to_delete.append(file1)
-                    logger.info(f"   Ștergere: {art1.get('title', '')[:60]}")
-                    duplicates_removed += 1
-
-            processed_pairs.add(pair)
-
-    # Delete duplicate files
-    for file_path in files_to_delete:
+def is_duplicate(art, index, judge):
+    """True dacă știrea e deja publicată (din altă sursă). Adaugă sursa nouă la articolul existent."""
+    from editorial import dedup
+    from editorial import store as editorial_store
+    verdict, existing, score, reason = dedup.check(art, index, judge)
+    if verdict != "duplicat":
+        if score >= dedup.MAYBE:
+            logger.info(f"   ↔️ Asemănare {score:.2f}, dar știre nouă ({reason}): {art.get('title', '')[:60]}")
+        return False
+    logger.info(f"   🔁 Duplicat ({score:.2f}, {reason}): {art.get('title', '')[:60]} "
+                f"[{art.get('source', '?')}] = {existing.get('title', '')[:60]} [{existing.get('source', '?')}]")
+    path = PROCESSED_DIR / f"{existing.get('id')}.json"
+    if existing.get('id') and path.exists():
         try:
-            file_path.unlink()
-            logger.debug(f"   Fișier șters: {file_path.name}")
+            with open(path, 'r', encoding='utf-8') as fh:
+                fresh = json.load(fh)
+            if dedup.merge_source(fresh, art):
+                editorial_store._write_json_atomic(path, fresh)
+                existing['also_reported_by'] = fresh['also_reported_by']
         except Exception as e:
-            logger.warning(f"   Eroare la ștergerea {file_path.name}: {e}")
+            logger.warning(f"   ⚠️ Nu am putut adăuga sursa la articolul existent: {e}")
+    return True
 
-    logger.info(f"✅ Deduplicare finalizată: {duplicates_found} posibili duplicați, {duplicates_removed} șterse")
-    return {"duplicates_found": duplicates_found, "duplicates_removed": duplicates_removed}
+
+def make_fact_checker():
+    """Editorul de fact-check (Claude); None fără cheie API (atunci totul merge ca ciornă)."""
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return None
+    try:
+        from ai.factcheck_llm import FactChecker
+        return FactChecker()
+    except Exception as e:
+        logger.warning(f"⚠️ Fact-check-ul AI nu e disponibil: {e}")
+        return None
+
+
+_SOURCE_KINDS = None
+
+
+def source_kind(raw):
+    """'oficial' pentru instituții (primării, consilii județene; câmpul `kind` din config/sources.yaml),
+    altfel 'publicatie'. Publicațiile primesc doar rezumate scurte; sursele oficiale, articole complete."""
+    global _SOURCE_KINDS
+    if _SOURCE_KINDS is None:
+        _SOURCE_KINDS = {}
+        try:
+            import yaml
+            cfg = yaml.safe_load((Path(__file__).parent / 'config' / 'sources.yaml').read_text(encoding='utf-8'))
+            for s in cfg.get('sources') or []:
+                kind = s.get('kind') or ('oficial' if str(s.get('id', '')).startswith(('primaria_', 'cj')) else 'publicatie')
+                _SOURCE_KINDS[s.get('name')] = kind
+        except Exception as e:
+            logger.warning(f"⚠️ Nu pot citi tipurile surselor: {e}")
+    return _SOURCE_KINDS.get(raw.get('source'), 'publicatie')
+
+
+def fair_order(articles):
+    """Documentele oficiale (doc_type) întâi, apoi câte o știre din fiecare sursă, pe rând.
+
+    În fiecare sursă, cele mai noi întâi (după data articolului). Sursele se iau în ordinea celei
+    mai noi știri a lor. Ordinea inițială (cea mai recentă descărcare) rămâne criteriu de departajare.
+    """
+    docs = [a for a in articles if a.get('doc_type')]
+    groups = {}
+    for a in articles:
+        if not a.get('doc_type'):
+            groups.setdefault(a.get('source') or '?', []).append(a)
+    date_of = lambda a: str(a.get('date') or a.get('published') or '')
+    for g in groups.values():
+        g.sort(key=date_of, reverse=True)  # sort stabil: la aceeași dată rămâne ordinea descărcării
+    queue = sorted(groups.values(), key=lambda g: date_of(g[0]), reverse=True)
+    out = list(docs)
+    while queue:
+        for g in queue:
+            out.append(g.pop(0))
+        queue = [g for g in queue if g]
+    return out
+
+
+def rewrite_and_route(raw, rewriter, checker):
+    """Rescrie, verifică și decide: published (data/processed), draft sau rejected (data/drafts).
+
+    La o eroare de fapt (cifră sau afirmație care nu e în sursă) rescrierea se reface o dată,
+    cu lista exactă de corectat. Întoarce (articol sau None, decizie).
+    """
+    from editorial import factcheck as fc
+    from editorial import store as editorial_store
+
+    raw = dict(raw, source_kind=raw.get('source_kind') or source_kind(raw))
+    rewritten = rewriter.rewrite_article(raw)
+    if not rewritten:
+        return None, "esuat"
+    # titlul sursei face parte din sursă: des cifra-cheie („15 decembrie”) e doar acolo
+    source_text = (raw.get('title') or '') + '\n' + (raw.get('content') or raw.get('text') or raw.get('original_text') or '')
+    for attempt in (1, 2):
+        fc.fix_sedilla(rewritten)
+        det = fc.deterministic(source_text, rewritten, official=raw['source_kind'] == 'oficial')
+        llm = checker.check(raw, rewritten) if (checker and not det["erori"]) else None
+        decision, reason = fc.decide(rewritten, det, llm)
+        if decision == "rejected" and attempt == 1:
+            logger.info(f"   🔎 Fact-check: {reason}. Rescriu o dată cu corecturile cerute.")
+            retry = rewriter.rewrite_article(dict(raw, _factcheck_feedback=fc.feedback(det, llm)))
+            if retry:
+                rewritten = retry
+                continue
+        break
+
+    if raw['source_kind'] == 'oficial':
+        # comunicat al unei instituții: articol de date oficiale (semnătura și indexarea corespunzătoare)
+        rewritten['source_type'] = 'date_oficiale'
+        rewritten.setdefault('source_url', raw.get('url', ''))
+    rewritten['fact_check'] = {
+        "scor": (llm or {}).get("scor"),
+        "erori": det["erori"] + (llm or {}).get("erori_blocante", []),
+        "avertismente": det["avertismente"],
+        "subiect_sensibil": (llm or {}).get("subiect_sensibil"),
+        "recomandari": (llm or {}).get("recomandari", []),
+        "decizie": decision, "motiv": reason, "model": (llm or {}).get("model"),
+        "incercari": attempt, "checked_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    if decision == "published":
+        rewritten['status'] = "published"
+        editorial_store._write_json_atomic(PROCESSED_DIR / f"{rewritten['id']}.json", rewritten)
+        logger.info(f"   ✅ Publicat ({reason}): {rewritten.get('title', '')[:60]}")
+    elif decision == "draft":
+        editorial_store.save_draft(rewritten, reason=f"Fact-check: {reason}")
+        logger.info(f"   📝 Ciornă pentru George ({reason}): {rewritten.get('title', '')[:60]}")
+    else:
+        editorial_store.save_draft(rewritten, reason=f"Fact-check: {reason}")
+        editorial_store.reject_draft(rewritten['id'], reason=reason)
+        logger.info(f"   ⛔ Respins ({reason}): {rewritten.get('title', '')[:60]}")
+    return rewritten, decision
+
+
+def distinct_stories(articles, limit):
+    """Primele `limit` știri distincte (pentru editoriale): fără aceeași știre de la două surse."""
+    from editorial import dedup
+    index, picked = dedup.Index(), []
+    for art in articles:
+        if len(picked) >= limit:
+            break
+        verdict, _, _, _ = dedup.check(art, index)
+        if verdict == "nou":
+            picked.append(art)
+            index.add(art)
+    return picked
 
 
 def run_ai_processing():
@@ -276,8 +412,8 @@ def run_ai_processing():
             processed_slugs = []
             processed_urls = set()
 
-            # Citește URL-urile deja procesate pentru deduplicare
-            for f in PROCESSED_DIR.glob("*.json"):
+            # Citește URL-urile deja procesate (publicate, ciorne sau respinse): nu le rescriem din nou
+            for f in seen_article_files():
                 try:
                     with open(f, 'r', encoding='utf-8') as fh:
                         art = json.load(fh)
@@ -314,7 +450,7 @@ def run_ai_processing():
                     articles_list = article if isinstance(article, list) else [article]
 
                     for art in articles_list:
-                        if art.get('url') in processed_urls:
+                        if art.get('url') in processed_urls or is_stale(art):
                             continue
 
                         # Clasificare: local vs national vs international
@@ -324,7 +460,13 @@ def run_ai_processing():
                         # Verifică dacă e internațional
                         is_intl = any(kw in title_lower for kw in intl_keywords)
 
-                        if source_cat in ('local',) or 'brașov' in title_lower or 'brasov' in title_lower or 'covasna' in title_lower:
+                        # O sursă locală care scrie despre alt județ („Accident grav în Teleorman”) nu dă o știre locală.
+                        # Pentru sursele naționale rămâne regula veche (Brașov/Covasna în titlu sau la început).
+                        if source_cat == 'local':
+                            is_local = geo_scope(art) != 'alta_zona'
+                        else:
+                            is_local = 'brașov' in title_lower or 'brasov' in title_lower or 'covasna' in title_lower
+                        if is_local:
                             local_articles.append(art)
                         elif is_intl:
                             intl_articles.append(art)
@@ -335,23 +477,54 @@ def run_ai_processing():
                     logger.error(f"Eroare la citirea {f.name}: {e}")
 
             logger.info(f"   Clasificare: {len(local_articles)} locale, {len(national_articles)} naționale, {len(intl_articles)} internaționale")
+            # Documentele oficiale (proiecte HCL, licitații ale Primăriei) trec primele: altfel pierd
+            # cele 5 locuri în fața știrilor din presă și ies din fereastra de 48h nescrise.
+            # Apoi câte o știre din fiecare sursă, pe rând: altfel cele 5 locuri le iau mereu sursele
+            # descărcate ultimele, iar News BV, Bună Ziua Brașov sau primăriile mici nu ajung niciodată la rând.
+            local_articles = fair_order(local_articles)
 
             # === 1. RESCRIE ARTICOLE LOCALE INDIVIDUAL (max 5) ===
-            logger.info(f"📝 Rescriu {min(len(local_articles), max_local)} articole locale...")
-            for idx, art in enumerate(local_articles[:max_local], 1):
+            # Înainte de rescriere: aceeași știre de la altă sursă nu se publică a doua oară.
+            dedup_index = load_dedup_index()
+            dedup_judge = make_dedup_judge()
+            fact_checker = make_fact_checker()
+            decisions = {}
+            duplicates = 0
+            local_done = 0
+            logger.info(f"📝 Rescriu până la {max_local} articole locale noi (din {len(local_articles)} candidate)...")
+            for art in local_articles:
+                if local_done >= max_local:
+                    break
                 title = art.get('title', 'Fără titlu')
-                logger.info(f"   Local {idx}/{min(len(local_articles), max_local)}: {title[:60]}...")
+                if is_duplicate(art, dedup_index, dedup_judge):
+                    duplicates += 1
+                    continue
+                local_done += 1
+                logger.info(f"   Local {local_done}/{max_local}: {title[:60]}...")
 
-                rewritten = rewriter.rewrite_article(art)
+                rewritten, decision = rewrite_and_route(art, rewriter, fact_checker)
+                decisions[decision] = decisions.get(decision, 0) + 1
                 if rewritten:
-                    dest = PROCESSED_DIR / f"{rewritten['id']}.json"
-                    with open(dest, 'w', encoding='utf-8') as fh:
-                        json.dump(rewritten, fh, ensure_ascii=False, indent=2)
+                    if decision != "rejected":
+                        dedup_index.add(rewritten)
+                    processed_urls.add(rewritten.get('url', ''))
+                if decision == "published":
                     processed_count += 1
                     processed_slugs.append(rewritten.get('slug') or rewritten.get('id', ''))
-                    processed_urls.add(rewritten.get('url', ''))
-                else:
+                elif not rewritten:
                     logger.warning(f"   ⚠️ Nu s-a putut rescrie: {title[:50]}")
+
+            logger.info(f"   Duplicate evitate: {duplicates}; decizii fact-check: {decisions}")
+
+            # Editorialele adună mai multe știri: fără aceeași știre de la două surse.
+            # Întâi păstrăm doar știrile cu text complet: altfel cele mai recente (des
+            # doar titlu + o frază, ex. Mediafax, Știri pe Surse) ocupă toate locurile
+            # și editorialul nu se mai scrie deloc.
+            from ai.rewriter import editorial_text, EDITORIAL_MIN_CHARS
+            national_articles = [a for a in national_articles if len(editorial_text(a)) >= EDITORIAL_MIN_CHARS]
+            intl_articles = [a for a in intl_articles if len(editorial_text(a)) >= EDITORIAL_MIN_CHARS]
+            national_articles = distinct_stories(national_articles, max_national_editorial)
+            intl_articles = distinct_stories(intl_articles, max_intl_editorial)
 
             # === 2. EDITORIAL NAȚIONAL (compilare din max 5 știri) ===
             if national_articles:
@@ -361,9 +534,7 @@ def run_ai_processing():
                     editorial_type="national"
                 )
                 if editorial:
-                    dest = PROCESSED_DIR / f"{editorial['id']}.json"
-                    with open(dest, 'w', encoding='utf-8') as fh:
-                        json.dump(editorial, fh, ensure_ascii=False, indent=2)
+                    save_editorial_draft(editorial)
                     processed_count += 1
                     logger.info(f"   ✅ Editorial național salvat: {editorial['title'][:50]}...")
                 else:
@@ -377,15 +548,13 @@ def run_ai_processing():
                     editorial_type="international"
                 )
                 if editorial:
-                    dest = PROCESSED_DIR / f"{editorial['id']}.json"
-                    with open(dest, 'w', encoding='utf-8') as fh:
-                        json.dump(editorial, fh, ensure_ascii=False, indent=2)
+                    save_editorial_draft(editorial)
                     processed_count += 1
                     logger.info(f"   ✅ Editorial internațional salvat: {editorial['title'][:50]}...")
                 else:
                     logger.warning("   ⚠️ Nu s-a putut scrie editorialul internațional")
 
-            logger.info(f"✅ Procesare AI finalizată. Total procesat: {processed_count} (locale: {min(len(local_articles), max_local)}, editoriale: {processed_count - min(len(local_articles), max_local)})")
+            logger.info(f"✅ Procesare AI finalizată. Total procesat: {processed_count} (locale: {local_done}, duplicate evitate: {duplicates})")
 
             # Notifică motoarele de căutare
             if processed_slugs:
@@ -408,6 +577,7 @@ def run_ai_processing():
     copied = 0
     import uuid
 
+    dedup_index = load_dedup_index()
     # Caută recursiv în subdirectoare (doar ultimele 48h)
     fallback_cutoff = time.time() - 48 * 3600
     for f in ARTICLES_DIR.glob("**/*.json"):
@@ -423,10 +593,14 @@ def run_ai_processing():
             articles_list = article if isinstance(article, list) else [article]
 
             for art in articles_list:
+                if is_stale(art):
+                    continue
                 # Verifică dacă e deja procesat (are id în processed dir)
                 art_id = art.get('id') or art.get('url_hash') or str(uuid.uuid4())
                 dest = PROCESSED_DIR / f"{art_id}.json"
                 if dest.exists():
+                    continue
+                if is_duplicate(art, dedup_index, None):  # fără AI: doar duplicatele sigure
                     continue
 
                 # Formatează articolul pentru web
@@ -467,17 +641,14 @@ def run_ai_processing():
                 }
                 with open(dest, 'w', encoding='utf-8') as fh:
                     json.dump(processed_art, fh, ensure_ascii=False, indent=2)
+                dedup_index.add(processed_art)
                 copied += 1
 
         except Exception as e:
             logger.error(f"Eroare la copierea {f.name}: {e}")
 
     logger.info(f"📋 Copiate {copied} articole noi în processed.")
-
-    # Run deduplication before returning
-    dedup_results = deduplicate_articles(PROCESSED_DIR)
-
-    return {"status": "fallback", "copied": copied, "deduplication": dedup_results}
+    return {"status": "fallback", "copied": copied}
 
 
 def run_ai_processing_balanced():
@@ -488,7 +659,7 @@ def run_ai_processing_balanced():
     by_source = defaultdict(list)
     processed_urls = set()
 
-    for f in PROCESSED_DIR.glob("*.json"):
+    for f in seen_article_files():
         try:
             with open(f, 'r', encoding='utf-8') as fh:
                 art = json.load(fh)
@@ -513,7 +684,7 @@ def run_ai_processing_balanced():
                 data = json.load(fh)
             articles_list = data if isinstance(data, list) else [data]
             for art in articles_list:
-                if art.get('url') in processed_urls:
+                if art.get('url') in processed_urls or is_stale(art):
                     continue
                 art_id = art.get('id') or art.get('url_hash') or f.stem
                 art['id'] = art_id
@@ -553,17 +724,20 @@ def run_ai_processing_balanced():
             )
 
             balanced_slugs = []
+            dedup_index = load_dedup_index()
+            dedup_judge = make_dedup_judge()
+            fact_checker = make_fact_checker()
             for art in to_process:
                 try:
-                    result = rewriter.rewrite_article(art)
-                    if result:
-                        dest = PROCESSED_DIR / f"{result['id']}.json"
-                        with open(dest, 'w', encoding='utf-8') as fh:
-                            json.dump(result, fh, ensure_ascii=False, indent=2)
+                    if is_duplicate(art, dedup_index, dedup_judge):
+                        continue
+                    result, decision = rewrite_and_route(art, rewriter, fact_checker)
+                    if result and decision != "rejected":
+                        dedup_index.add(result)
+                    if decision == "published":
                         processed_count += 1
                         balanced_slugs.append(result.get('slug') or result.get('id', ''))
-                        logger.info(f"   ✅ {result.get('title', '')[:60]}...")
-                    else:
+                    elif not result:
                         failed_count += 1
                 except Exception as e:
                     logger.error(f"   ❌ Eroare la procesarea articolului: {e}")
@@ -583,9 +757,7 @@ def run_ai_processing_balanced():
                 try:
                     editorial = rewriter.write_editorial(national_articles, editorial_type="national")
                     if editorial:
-                        dest = PROCESSED_DIR / f"{editorial['id']}.json"
-                        with open(dest, 'w', encoding='utf-8') as fh:
-                            json.dump(editorial, fh, ensure_ascii=False, indent=2)
+                        save_editorial_draft(editorial)
                         logger.info(f"   ✅ Editorial generat: {editorial.get('title', '')[:60]}")
                 except Exception as e:
                     logger.warning(f"   ⚠️ Nu am putut genera editorialul: {e}")
@@ -680,7 +852,7 @@ def run_web_server(host="0.0.0.0", port=5000, debug=False):
 def run_editorials():
     """Rulează agentul editorial — scrie 3 editoriale: național, internațional, tematic."""
     logger.info("=" * 60)
-    logger.info("📰 KronPapir.ro - Agent Editorial (Redacția KronPapir)")
+    logger.info("📰 KronPapir.ro - Agent Editorial (ciorne pentru editor)")
     logger.info("=" * 60)
 
     api_key = os.environ.get("ANTHROPIC_API_KEY", "")
@@ -739,9 +911,7 @@ def run_editorials():
         for key in ['national', 'international', 'tematic']:
             editorial = results.get(key)
             if editorial:
-                dest = PROCESSED_DIR / f"{editorial['id']}.json"
-                with open(dest, 'w', encoding='utf-8') as fh:
-                    json.dump(editorial, fh, ensure_ascii=False, indent=2)
+                save_editorial_draft(editorial)
                 saved += 1
                 logger.info(f"   💾 Salvat: {editorial['title'][:60]}")
 
