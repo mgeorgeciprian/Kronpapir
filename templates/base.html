@@ -583,6 +583,26 @@
 
   </script>
 
+  <script>
+    // Statistici interne: un semnal fără cookie după ce pagina e vizibilă. Roboții care nu rulează
+    // JavaScript și browserele automatizate (navigator.webdriver) nu se numără ca vizitatori.
+    (function () {
+      if (navigator.webdriver || !navigator.sendBeacon) return;
+      var sent = false;
+      function send() {
+        if (sent || document.visibilityState !== 'visible') return;
+        sent = true;
+        try { navigator.sendBeacon('/api/v', location.pathname); } catch (e) {}
+      }
+      if (document.prerendering) {
+        document.addEventListener('prerenderingchange', send, { once: true });
+      } else {
+        send();
+        document.addEventListener('visibilitychange', send);
+      }
+    })();
+  </script>
+
   {% block extra_js %}{% endblock %}
 </body>
 </html>
