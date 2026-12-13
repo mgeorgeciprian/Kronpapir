@@ -199,6 +199,15 @@ def line_name(line):
 
 # ---------- vederi ----------
 
+def hub_popular():
+    """Linkurile spre traseele populare de pe pagina autobuzelor și de pe pagina de căutare."""
+    try:
+        return [(route_path(a, b), la, lb) for a, b, la, lb in popular_pairs()]
+    except Exception:  # pragma: no cover - linkurile sunt un bonus, nu opresc pagina
+        log.exception("trasee populare")
+        return []
+
+
 def hub_view(now=None):
     now = now or now_local()
     data, stops = load()
@@ -217,7 +226,7 @@ def hub_view(now=None):
                 m = now.hour * 60 + now.minute
                 running += sum(1 for t in trips_today(direction, now) if t[0] <= m < t[-1])
     return {"groups": [g for g in groups if g["lines"]], "stops": stop_list, "n_lines": len(lines), "running": running,
-            "updated": fmt_day(data.get("updated")), "day_label": ZILE[now.weekday()]}
+            "updated": fmt_day(data.get("updated")), "day_label": ZILE[now.weekday()], "popular": hub_popular()}
 
 
 def _code_key(code):
@@ -309,6 +318,9 @@ def sitemap_entries():
     for slug, s in sorted(stops.items()):
         if any(not e["last"] for e in s["entries"]):
             entries.append({"loc": SITE_URL + stop_path(slug), "lastmod": lastmod, "changefreq": "weekly", "priority": "0.6"})
+    # trasee populare cu cel puțin o linie directă (celelalte au noindex)
+    for a, b, _, _ in popular_pairs(data):
+        entries.append({"loc": SITE_URL + route_path(a, b), "lastmod": lastmod, "changefreq": "weekly", "priority": "0.6"})
     return entries
 
 
@@ -361,21 +373,20 @@ def stop(slug):
 
 
 PLAN_PATH = f"{HUB_PATH}/traseu"
+ROUTE_PREFIX = f"{HUB_PATH}/de-la-"
+# Trasee populare cu pagină proprie, indexată: (slug, ce scriem în căutare, cum îl numim în titlu)
+POPULAR = [("gara", "Gara", "Gara Brașov"), ("centru", "Centru", "Centru (Livada Poștei)"),
+           ("aeroport", "Aeroport", "Aeroportul Brașov"), ("poiana-brasov", "Poiana", "Poiana Brașov"),
+           ("spitalul-judetean", "Spitalul Județean", "Spitalul Județean"), ("coresi", "Coresi", "Coresi"),
+           ("afi", "AFI Brașov", "AFI Brașov")]
+POPULAR_BY_SLUG = {slug: (q, label) for slug, q, label in POPULAR}
 
 
-def plan_view(de, la, ora=None, now=None):
-    """Căutarea „De la … până la …”: locurile găsite, sugestiile și variantele (web/ratbv_plan.py)."""
-    now = now or now_local()
-    data, _ = load()
-    geo, routes, grid = ratbv_plan.load_geo(data)
-    v = {"de": de, "la": la, "ora": ora or "", "options": [], "src": None, "dst": None, "sug_de": [], "sug_la": [],
-         "day_label": ZILE[now.weekday()], "time": now.strftime("%H:%M"), "has_geo": bool(routes and geo)}
-    if not (de and la) or not v["has_geo"]:
-        return v
-    v["src"], v["sug_de"] = ratbv_plan.resolve(de, data, geo, routes)
-    v["dst"], v["sug_la"] = ratbv_plan.resolve(la, data, geo, routes)
-    if not v["src"] or not v["dst"]:
-        return v
+def route_path(a, b):
+    return f"{ROUTE_PREFIX}{a}-la-{b}"
+
+
+def _trips_getter(routes, now):
     cache = {}
 
     def trips_for(rk):
@@ -383,10 +394,97 @@ def plan_view(de, la, ora=None, now=None):
             direction = routes[rk]["direction"]
             cache[rk] = trips_today(direction, now) if direction_fresh(direction, now) else []
         return cache[rk]
+    return trips_for
 
+
+def direct_lines(src, dst, routes, grid, walk, trips_for):
+    """Liniile care merg direct de lângă src până lângă dst, cu durata, primul și ultimul autobuz de azi.
+
+    Pentru fiecare linie păstrăm perechea de stații cu cel mai puțin mers pe jos. Fără curse azi (orar
+    neverificat de 3 zile): linia apare, dar fără ore.
+    """
+    orig_m, dest_m = {}, {}
+    orig = ratbv_plan.access(src, routes, grid, walk, orig_m)
+    dest = ratbv_plan.access(dst, routes, grid, walk, dest_m)
+    best = {}
+    for (rk, i), w0 in orig.items():
+        for (rk2, j), w1 in dest.items():
+            if rk2 != rk or j <= i:
+                continue
+            code = routes[rk]["code"]
+            cand = (w0 + w1, j - i, rk, i, j, w0, w1)
+            if code not in best or cand < best[code]:
+                best[code] = cand
+    out = []
+    for code, (_, _, rk, i, j, w0, w1) in best.items():
+        r = routes[rk]
+        trips = [t for t in trips_for(rk) if j < len(t)]
+        deps = sorted(t[i] for t in trips)
+        rides = sorted(t[j] - t[i] for t in trips)
+        day = [d for d in deps if 7 * 60 <= d <= 19 * 60]
+        gaps = sorted(b - a for a, b in zip(day, day[1:]) if b > a)
+        out.append({"code": code, "to": r["to"], "board": r["stops"][i]["name"].replace("_", " "),
+                    "alight": r["stops"][j]["name"].replace("_", " "), "n": j - i, "walk0": w0, "walk1": w1,
+                    "walk0_m": orig_m.get((rk, i), 0), "walk1_m": dest_m.get((rk, j), 0),
+                    "ride": round(rides[len(rides) // 2]) if rides else None, "n_trips": len(deps),
+                    "first": ratbv_plan.hm(deps[0]) if deps else None, "last": ratbv_plan.hm(deps[-1]) if deps else None,
+                    "every": round(gaps[len(gaps) // 2]) if gaps else None,
+                    "path": line_path(code), "group": group_of(code)})
+    out.sort(key=lambda x: ((x["ride"] or 99) + x["walk0"] + x["walk1"], -x["n_trips"]))
+    return out
+
+
+_popular_cache = {"key": None, "pairs": []}
+
+
+def popular_pairs(data=None):
+    """Perechile de repere populare legate de cel puțin o linie directă: [(a, b, label_a, label_b)].
+
+    Se recalculează doar când se schimbă orarul, pozițiile stațiilor sau rețeaua pietonală.
+    """
+    data = data or load()[0]
+    geo, routes, grid = ratbv_plan.load_geo(data)
+    if not routes:
+        return []
+    walk = ratbv_plan.load_walk()
+    key = (data.get("updated"), ratbv_plan._geo_cache["key"], ratbv_plan._walk_cache["key"])
+    if _popular_cache["key"] == key:
+        return _popular_cache["pairs"]
+    places = {}
+    for slug, q, label in POPULAR:
+        place, _ = ratbv_plan.resolve(q, data, geo, routes)
+        if place:
+            places[slug] = (place, label)
+    out = []
+    no_trips = lambda rk: []
+    for a, (pa, la) in places.items():
+        for b, (pb, lb) in places.items():
+            if a != b and direct_lines(pa, pb, routes, grid, walk, no_trips):
+                out.append((a, b, la, lb))
+    _popular_cache.update(key=key, pairs=out)
+    return out
+
+
+def plan_view(de, la, ora=None, now=None):
+    """Căutarea „De la … până la …”: locurile găsite, sugestiile și variantele (web/ratbv_plan.py)."""
+    now = now or now_local()
+    data, _ = load()
+    geo, routes, grid = ratbv_plan.load_geo(data)
+    walk = ratbv_plan.load_walk()
+    v = {"de": de, "la": la, "ora": ora or "", "options": [], "src": None, "dst": None, "sug_de": [], "sug_la": [],
+         "day_label": ZILE[now.weekday()], "time": now.strftime("%H:%M"), "has_geo": bool(routes and geo),
+         "has_walk": bool(walk), "walk_only": None}
+    if not (de and la) or not v["has_geo"]:
+        return v
+    v["src"], v["sug_de"] = ratbv_plan.resolve(de, data, geo, routes)
+    v["dst"], v["sug_la"] = ratbv_plan.resolve(la, data, geo, routes)
+    if not v["src"] or not v["dst"]:
+        return v
+    trips_for = _trips_getter(routes, now)
     start = ratbv_plan.parse_time(ora, now)
     v["start_hm"] = ratbv_plan.hm(start)
-    v["options"] = ratbv_plan.plan(v["src"], v["dst"], routes, grid, trips_for, start)
+    v["options"] = ratbv_plan.plan(v["src"], v["dst"], routes, grid, trips_for, start, walk)
+    v["walk_only"] = ratbv_plan.walk_only(v["src"], v["dst"], walk)
     for o in v["options"]:
         o["start_in"] = round(o["start"] - (now.hour * 60 + now.minute + now.second / 60))
         for leg in o["legs"]:
@@ -398,6 +496,7 @@ def plan_view(de, la, ora=None, now=None):
 def plan():
     de, la = (request.args.get("de") or "").strip()[:80], (request.args.get("la") or "").strip()[:80]
     v = plan_view(de, la, (request.args.get("ora") or "").strip()[:5])
+    v["popular"] = hub_popular()
     if de and la:
         title = f"Cu autobuzul de la {de} la {la}, Brașov"
     else:
@@ -406,6 +505,50 @@ def plan():
     return _render("ratbv.html", kind="plan", v=v, meta={"title": title, "description": desc}, noindex=bool(de or la),
                    canonical=SITE_URL + PLAN_PATH, jsonld=[webpage(title, desc, PLAN_PATH),
                                                            breadcrumbs(("Traseu", PLAN_PATH))])
+
+
+def route_view(a, b, now=None):
+    """Pagina unui traseu popular: liniile directe (durată, primul/ultimul autobuz, frecvența) + variantele de acum."""
+    if a not in POPULAR_BY_SLUG or b not in POPULAR_BY_SLUG or a == b:
+        return None
+    now = now or now_local()
+    (qa, la), (qb, lb) = POPULAR_BY_SLUG[a], POPULAR_BY_SLUG[b]
+    v = plan_view(qa, qb, now=now)
+    if not v["src"] or not v["dst"]:
+        return None
+    data, _ = load()
+    _, routes, grid = ratbv_plan.load_geo(data)
+    v["route"] = {"a": a, "b": b, "label_a": la, "label_b": lb, "path": route_path(a, b),
+                  "reverse": route_path(b, a),
+                  "lines": direct_lines(v["src"], v["dst"], routes, grid, ratbv_plan.load_walk(),
+                                        _trips_getter(routes, now)),
+                  "others": [(route_path(x, y), POPULAR_BY_SLUG[x][1], POPULAR_BY_SLUG[y][1])
+                             for x, y, _, _ in popular_pairs(data) if (x == a or y == b) and (x, y) != (a, b)][:8]}
+    return v
+
+
+@bp.route(f"{ROUTE_PREFIX}<rest>")
+def popular_route(rest):
+    a, sep, b = rest.partition("-la-")
+    v = route_view(a, b) if sep else None
+    if not v:
+        abort(404)
+    r = v["route"]
+    title = f"Cu autobuzul de la {r['label_a']} la {r['label_b']}: linii, orar și durată"
+    if r["lines"]:
+        first = r["lines"][0]
+        codes = ", ".join(x["code"] for x in r["lines"][:4])
+        desc = (f"De la {r['label_a']} la {r['label_b']} cu autobuzul RAT: {'linia' if len(r['lines']) == 1 else 'liniile'} "
+                f"{codes}, direct{', cam ' + str(first['ride']) + ' min de mers' if first['ride'] else ''}. "
+                "Următoarele plecări de acum, primul și ultimul autobuz, după orarul oficial.")
+    else:
+        desc = (f"Cum ajungi cu autobuzul RAT de la {r['label_a']} la {r['label_b']}: variantele cu o schimbare și "
+                "următoarele plecări, după orarul oficial.")
+    path = r["path"]
+    return _render("ratbv.html", kind="plan", v=v, meta={"title": title, "description": desc},
+                   noindex=not r["lines"], canonical=SITE_URL + path,
+                   jsonld=[webpage(title, desc, path), breadcrumbs(("Traseu", PLAN_PATH),
+                                                                   (f"{r['label_a']} – {r['label_b']}", path))])
 
 
 @bp.route(f"{HUB_PATH}/locuri.json")

@@ -8,9 +8,13 @@ cineva scrie „Gara” și „Strada Lungă”, iar noi găsim stațiile de lâ
   dintre nodurile cu același nume, pe cel mai apropiat de stațiile vecine de pe traseu. Stațiile fără pereche
   în OSM primesc o poziție estimată între vecinii de pe traseu (marcată "est").
 - Străzile: drumurile OSM cu nume, câte un punct (centrul) pe fiecare segment.
+- Adresele cu număr (addr:street + addr:housenumber), ca „Strada Lungă 25” să fie un punct exact.
+- Rețeaua pe care se merge pe jos (străzi, trotuare, alei, scări), ca timpul de mers să fie pe drumul real,
+  nu în linie dreaptă: data/ratbv/walk.json, un graf compact (noduri + muchii cu lungimea în metri).
 
-O singură cerere la Overpass pe rulare (săptămânal), cu User-Agent identificabil și retry cu pauze crescătoare.
-Date: data/ratbv/osm.json (răspunsul brut) și data/ratbv/geo.json. Atribuire: © contribuitorii OpenStreetMap, ODbL.
+Două cereri la Overpass pe rulare (săptămânal), cu User-Agent identificabil și retry cu pauze crescătoare.
+Date: data/ratbv/osm.json și osm_walk.json (răspunsurile brute), geo.json și walk.json.
+Atribuire: © contribuitorii OpenStreetMap, ODbL.
 
     python -m sources.ratbv_geo            # descarcă și reconstruiește
     python -m sources.ratbv_geo --offline  # doar reconstruiește din data/ratbv/osm.json
@@ -39,6 +43,11 @@ UA = "KronPapir/1.0 (+https://kronpapir.ro; ziar local Brasov)"
 ATTRIBUTION = "© contribuitorii OpenStreetMap (ODbL)"
 CENTER = (45.6427, 25.5887)  # Piața Sfatului
 HIGHWAYS = "primary|secondary|tertiary|residential|unclassified|living_street|pedestrian|trunk|service"
+# pe unde poate merge un pieton (autostrăzile și drumurile expres lipsesc intenționat)
+WALKWAYS = ("primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|residential|unclassified|"
+            "living_street|pedestrian|trunk|trunk_link|service|footway|path|steps|track|cycleway|corridor|road")
+MIN_COMPONENT = 200  # bucățile de rețea mai mici (curți, parcări închise) nu duc nicăieri: le lăsăm deoparte
+STREET_TYPES = r"^(strada|str|bulevardul|bdul|bd|calea|aleea|al|piata|soseaua|sos|drumul|intrarea|splaiul|pasajul)\b\s*"
 MAX_NEIGHBOUR_KM = 4.0  # o stație potrivită mai departe de atât de ambii vecini e probabil omonimă: o estimăm
 
 # „Sc. Gen. 4” → „scoala generala 4”: abrevierile din afișajele RAT
@@ -64,6 +73,17 @@ def norm_stop(s):
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
+def street_key(s):
+    """„Str. Lungă” și „Strada Lunga” → „lunga”: cheia după care căutăm străzile și adresele."""
+    return re.sub(STREET_TYPES, "", plain(s)).strip()
+
+
+def norm_number(s):
+    """„25 A”, „25a”, „nr. 25A” → „25a”; „25-27” → „25”."""
+    m = re.match(r"\s*(?:nr\.?\s*)?(\d+)\s*([a-z])?\b", plain(s))
+    return (m.group(1) + (m.group(2) or "")) if m else ""
+
+
 def km(a, b):
     lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
     h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
@@ -76,11 +96,19 @@ def query():
     s, w, n, e = BBOX
     box = f"({s},{w},{n},{e})"
     return (f'[out:json][timeout:180];(node["highway"="bus_stop"]{box};node["public_transport"="platform"]["bus"="yes"]{box};);'
-            f'out body;way["highway"~"^({HIGHWAYS})$"]["name"]{box};out tags center;')
+            f'out body;way["highway"~"^({HIGHWAYS})$"]["name"]{box};out tags center;'
+            f'nwr["addr:housenumber"]["addr:street"]{box};out tags center;')
 
 
-def fetch(tries=6, wait=20):
-    body = urllib.parse.urlencode({"data": query()}).encode()
+def walk_query():
+    s, w, n, e = BBOX
+    box = f"({s},{w},{n},{e})"
+    return (f'[out:json][timeout:300];way["highway"~"^({WALKWAYS})$"]["foot"!~"^(no|private)$"]'
+            f'["access"!~"^(no|private)$"]["area"!="yes"]{box};out skel geom qt;')
+
+
+def fetch(q=None, tries=6, wait=20):
+    body = urllib.parse.urlencode({"data": q or query()}).encode()
     last = None
     for i in range(tries):
         for url in ENDPOINTS:
@@ -105,6 +133,8 @@ def osm_index(osm):
     for el in osm.get("elements") or []:
         tags = el.get("tags") or {}
         name = tags.get("name")
+        if tags.get("addr:housenumber") and tags.get("addr:street") and not tags.get("highway"):
+            continue  # adresele le citește address_index
         if not name:
             continue
         if el["type"] == "node":
@@ -119,6 +149,104 @@ def osm_index(osm):
             if all(km(pt, q) > 0.08 for q in st["pts"]):
                 st["pts"].append(pt)
     return stops, streets
+
+
+def address_index(osm):
+    """{cheie stradă: {"name", "nums": [[număr, lat, lon, localitate], ...]}} din nodurile și clădirile cu adresă."""
+    out = {}
+    for el in osm.get("elements") or []:
+        tags = el.get("tags") or {}
+        street, number = tags.get("addr:street"), tags.get("addr:housenumber")
+        if not street or not number or tags.get("highway"):
+            continue
+        if el["type"] == "node":
+            lat, lon = el.get("lat"), el.get("lon")
+        else:
+            c = el.get("center") or {}
+            lat, lon = c.get("lat"), c.get("lon")
+        if lat is None or lon is None:
+            continue
+        city = tags.get("addr:city") or ""
+        entry = out.setdefault(street_key(street), {"name": street, "nums": []})
+        for part in re.split(r"[;,]", number):  # „12;14” sau „12, 14”: o clădire cu două numere
+            num = norm_number(part)
+            if num and not any(x[0] == num and x[3] == city and km((lat, lon), (x[1], x[2])) < 0.05 for x in entry["nums"]):
+                entry["nums"].append([num, round(lat, 6), round(lon, 6), city])
+    for entry in out.values():
+        entry["nums"].sort(key=lambda x: (int(re.match(r"\d+", x[0]).group()), x[0]))
+    return dict(sorted(out.items()))
+
+
+def build_walk(osm_walk):
+    """Graful pietonal: noduri unice (coordonate rotunjite la ~10 cm) și muchii cu lungimea în metri.
+
+    Păstrăm doar componentele conexe de cel puțin MIN_COMPONENT noduri, ca un punct să nu fie „lipit” de o alee
+    închisă de unde nu se poate ajunge la nicio stație. Format compact: lat/lon în micrograde, muchiile ca listă plată.
+    """
+    ids, lat, lon, edges = {}, [], [], {}
+
+    def node(p):
+        k = (round(p["lat"], 6), round(p["lon"], 6))
+        if k not in ids:
+            ids[k] = len(lat)
+            lat.append(int(round(k[0] * 1e6)))
+            lon.append(int(round(k[1] * 1e6)))
+        return ids[k]
+
+    for el in osm_walk.get("elements") or []:
+        geom = el.get("geometry") or []
+        prev = None
+        for p in geom:
+            if not p:
+                prev = None
+                continue
+            cur = node(p)
+            if prev is not None and prev != cur:
+                a, b = (prev, cur) if prev < cur else (cur, prev)
+                if (a, b) not in edges:
+                    d = km((lat[a] / 1e6, lon[a] / 1e6), (lat[b] / 1e6, lon[b] / 1e6)) * 1000
+                    edges[(a, b)] = max(1, int(round(d)))
+            prev = cur
+    # componente conexe (union-find)
+    parent = list(range(len(lat)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for a, b in edges:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+    size = {}
+    for i in range(len(lat)):
+        r = find(i)
+        size[r] = size.get(r, 0) + 1
+    keep = [i for i in range(len(lat)) if size[find(i)] >= MIN_COMPONENT]
+    new_id = {old: new for new, old in enumerate(keep)}
+    flat = []
+    for (a, b), d in edges.items():
+        if a in new_id and b in new_id:
+            flat += [new_id[a], new_id[b], d]
+    # lista de vecini gata făcută (CSR): site-ul doar o încarcă, nu o construiește la fiecare pornire
+    n = len(keep)
+    nbrs = [[] for _ in range(n)]
+    for k in range(0, len(flat), 3):
+        a, b, d = flat[k], flat[k + 1], flat[k + 2]
+        nbrs[a].append((b, d))
+        nbrs[b].append((a, d))
+    off, to, w = [0], [], []
+    for lst in nbrs:
+        for b, d in lst:
+            to.append(b)
+            w.append(d)
+        off.append(len(to))
+    return {"updated": datetime.now().isoformat(timespec="seconds"), "attribution": ATTRIBUTION,
+            "lat": [lat[i] for i in keep], "lon": [lon[i] for i in keep], "edges": flat,
+            "off": off, "to": to, "w": w,
+            "stats": {"nodes": n, "edges": len(flat) // 3, "dropped_nodes": len(lat) - len(keep)}}
 
 
 def candidates(name, stops):
@@ -187,8 +315,11 @@ def build(osm, linii):
             else:
                 n_none += 1
     log.info("stații pe trasee: %d din OSM, %d estimate, %d fără poziție", n_osm, n_est, n_none)
+    addresses = address_index(osm)
+    log.info("adrese cu număr: %d, pe %d străzi", sum(len(a["nums"]) for a in addresses.values()), len(addresses))
     return {"updated": datetime.now().isoformat(timespec="seconds"), "attribution": ATTRIBUTION,
             "stops": out, "streets": {k: {"name": v["name"], "pts": v["pts"]} for k, v in sorted(streets.items())},
+            "addresses": addresses,
             "stats": {"osm": n_osm, "est": n_est, "none": n_none}}
 
 
@@ -197,6 +328,11 @@ def build(osm, linii):
 def paths(data_dir=None):
     base = Path(data_dir or BASE_DIR / "data") / "ratbv"
     return base / "osm.json", base / "geo.json"
+
+
+def walk_paths(data_dir=None):
+    base = Path(data_dir or BASE_DIR / "data") / "ratbv"
+    return base / "osm_walk.json", base / "walk.json"
 
 
 def load(data_dir=None):
@@ -225,7 +361,24 @@ def run(data_dir=None, offline=False):
         raise RuntimeError("data/ratbv/linii.json lipsește: rulează întâi python -m sources.ratbv")
     geo = build(osm, linii)
     _write(geo_path, geo)
-    return geo["stats"]
+    stats = dict(geo["stats"])
+    # rețeaua pietonală: dacă descărcarea ei eșuează, căutarea merge mai departe cu distanța în linie dreaptă
+    walk_raw_path, walk_path = walk_paths(data_dir)
+    try:
+        if offline:
+            osm_walk = json.loads(walk_raw_path.read_text(encoding="utf-8"))
+        else:
+            osm_walk = fetch(walk_query())
+            _write(walk_raw_path, osm_walk)
+        walk = build_walk(osm_walk)
+        _write(walk_path, walk)
+        stats["walk_nodes"] = walk["stats"]["nodes"]
+        log.info("rețea pietonală: %(nodes)d noduri, %(edges)d muchii, %(dropped_nodes)d noduri izolate lăsate deoparte",
+                 walk["stats"])
+    except (OSError, ValueError, RuntimeError) as exc:
+        log.warning("rețeaua pietonală nu s-a actualizat: %s", exc)
+    stats["addresses"] = sum(len(a["nums"]) for a in geo["addresses"].values())
+    return stats
 
 
 def main(argv=None):

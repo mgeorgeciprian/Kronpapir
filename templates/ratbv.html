@@ -126,6 +126,14 @@
   .rb-steps .t { font-variant-numeric: tabular-nums; font-weight: 700; margin-right: 6px; }
   .rb-steps small { display: block; color: var(--text-secondary); }
   .rb-countdown { font-size: .85rem; color: var(--primary); font-weight: 600; }
+  .rb-pop { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+  .rb-pop a { display: inline-block; padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; color: inherit; font-size: .88rem; background: var(--surface); }
+  .rb-direct { width: 100%; border-collapse: collapse; font-size: .92rem; }
+  .rb-direct th, .rb-direct td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .rb-direct th { font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); }
+  .rb-direct td small { display: block; color: var(--text-secondary); }
+  .rb-walkonly { display: flex; gap: 10px; align-items: center; }
+  @media (max-width: 700px) { .rb-direct .opt { display: none; } }
   .rb-sug { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .rb-sug a { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; color: inherit; font-size: .88rem; background: var(--surface); }
   @media (prefers-reduced-motion: reduce) { .rb-opt { animation: none; opacity: 1; transform: none; } .rb-plan .swap { transition: none; } }
@@ -137,10 +145,10 @@
 {% macro planform(de='', la='', ora='') %}
   <p class="rb-plan-title">Cu ce autobuz ajung?</p>
   <form class="rb-plan" action="{{ plan_path }}" method="get" role="search">
-    <div class="f-de"><label for="rb-de">De la</label><input id="rb-de" name="de" value="{{ de }}" list="rb-places" placeholder="ex. Gara, Livada Poștei, Strada Zizinului" autocomplete="off" required>
+    <div class="f-de"><label for="rb-de">De la</label><input id="rb-de" name="de" value="{{ de }}" list="rb-places" placeholder="ex. Gara, Strada Zizinului 12, Livada Poștei" autocomplete="off" required>
       <button type="button" class="gps" id="rb-gps"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true" style="vertical-align:-2px"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg> Folosește locația mea</button></div>
     <button type="button" class="swap" id="rb-swap" aria-label="Inversează plecarea și destinația">⇅</button>
-    <div class="f-la"><label for="rb-la">Până la</label><input id="rb-la" name="la" value="{{ la }}" list="rb-places" placeholder="ex. Strada Lungă, Coresi, Aeroport" autocomplete="off" required>{% if ora %}<input type="hidden" name="ora" value="{{ ora }}">{% endif %}</div>
+    <div class="f-la"><label for="rb-la">Până la</label><input id="rb-la" name="la" value="{{ la }}" list="rb-places" placeholder="ex. Strada Lungă 25, Coresi, Aeroport" autocomplete="off" required>{% if ora %}<input type="hidden" name="ora" value="{{ ora }}">{% endif %}</div>
     <button type="submit">Caută</button>
   </form>
   <datalist id="rb-places"></datalist>
@@ -166,6 +174,12 @@
       <svg class="bus b2" viewBox="0 0 96 40"><rect x="2" y="4" width="90" height="26" rx="6" fill="#4b9a6a"/><rect x="8" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="26" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="44" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="62" y="9" width="14" height="10" rx="2" fill="#cfe6f5"/><rect x="80" y="9" width="10" height="16" rx="2" fill="#cfe6f5"/><g class="wheel"><circle cx="22" cy="31" r="6" fill="#222"/><circle cx="22" cy="31" r="2" fill="#999"/></g><g class="wheel"><circle cx="74" cy="31" r="6" fill="#222"/><circle cx="74" cy="31" r="2" fill="#999"/></g></svg>
     </div>
   </header>
+  {% if v.popular %}
+  <section class="rb-block">
+    <h2>Trasee populare</h2>
+    <ul class="rb-pop">{% for path, a, b in v.popular[:16] %}<li><a href="{{ path }}">{{ a }} → {{ b }}</a></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
   {% for g in v.groups %}
   <section class="rb-block rb-filter">
     <h2>{{ g.title }}</h2>
@@ -334,10 +348,20 @@
 {% elif kind == 'plan' %}
   <header class="rb-hero">
     <p class="rb-kicker"><a href="{{ hub_path }}">Autobuze Brașov</a> · traseu</p>
+    {% if v.route %}
+    <h1>Cu autobuzul de la {{ v.route.label_a }} la {{ v.route.label_b }}</h1>
+    <p>{% if v.route.lines %}{{ 'Linia' if v.route.lines|length == 1 else 'Liniile' }} {% for l in v.route.lines %}{{ l.code }}{{ ', ' if not loop.last }}{% endfor %} {{ 'merge' if v.route.lines|length == 1 else 'merg' }} direct{% if v.route.lines[0].ride %}, cam {{ v.route.lines[0].ride }} min cu autobuzul{% endif %}.{% else %}Nu există o linie directă: mai jos sunt variantele cu o schimbare.{% endif %} Orele sunt din orarul RAT de azi ({{ v.day_label }}). Poți căuta și de la adresa ta:</p>
+    {% else %}
     <h1>{% if v.src and v.dst %}De la {{ v.src.label or v.src.name }} la {{ v.dst.label or v.dst.name }}{% else %}Cu ce autobuz ajung?{% endif %}</h1>
-    <p>Scrie de unde pleci și unde vrei să ajungi: o stație, o stradă sau un reper („Gara”, „Aeroport”). Căutăm autobuzele directe și pe cele cu o schimbare, după orarul de azi ({{ v.day_label }}).</p>
+    <p>Scrie de unde pleci și unde vrei să ajungi: o stație, o adresă („Strada Lungă 25”), o stradă sau un reper („Gara”, „Aeroport”). Căutăm autobuzele directe și pe cele cu o schimbare, după orarul de azi ({{ v.day_label }}), iar drumul pe jos îl calculăm pe străzi și alei.</p>
+    {% endif %}
     {{ planform(v.de, v.la, v.ora) }}
   </header>
+  {% if not (v.de and v.la) and v.popular %}
+  <section class="rb-block"><h2>Trasee populare</h2>
+    <ul class="rb-pop">{% for path, a, b in v.popular[:24] %}<li><a href="{{ path }}">{{ a }} → {{ b }}</a></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
   {% if v.de and v.la %}
     {% if not v.has_geo %}<p class="rb-warn">Căutarea pe străzi nu e disponibilă acum. Încearcă din nou mai târziu sau caută linia după stație pe <a href="{{ hub_path }}">pagina autobuzelor</a>.</p>{% endif %}
     {% for which, sug, txt in [('de', v.sug_de, v.de), ('la', v.sug_la, v.la)] %}
@@ -348,7 +372,25 @@
       {% endif %}
     {% endfor %}
     {% if v.src and v.dst %}
+      {% if v.route and v.route.lines %}
+      <section class="rb-block">
+        <h2>Autobuze directe</h2>
+        <table class="rb-direct">
+          <thead><tr><th>Linia</th><th>Urci / cobori</th><th>Durată</th><th class="opt">Azi</th></tr></thead>
+          <tbody>{% for l in v.route.lines %}
+            <tr><td><a class="rb-badge {{ l.group }}" href="{{ l.path }}">{{ l.code }}</a><small>spre {{ l.to }}</small></td>
+              <td>{{ l.board }} → {{ l.alight }}<small>{{ l.n }} {{ 'stație' if l.n == 1 else 'stații' }}{% if l.walk0 or l.walk1 %} · pe jos {{ l.walk0 }} + {{ l.walk1 }} min{% endif %}</small></td>
+              <td>{% if l.ride %}{{ l.ride }} min{% else %}–{% endif %}</td>
+              <td class="opt">{% if l.first %}{{ l.n_trips }} curse, {{ l.first }}–{{ l.last }}{% if l.every %}<small>ziua, din {{ l.every }} în {{ l.every }} min</small>{% endif %}{% else %}<small>fără orar verificat azi</small>{% endif %}</td></tr>
+          {% endfor %}</tbody>
+        </table>
+      </section>
+      {% endif %}
       {% if v.dst.other_places or v.src.other_places %}<p class="rb-note">Mai există o stradă cu același nume în altă localitate din zona metropolitană; am ales-o pe cea din Brașov.</p>{% endif %}
+      {% for p in (v.src, v.dst) %}
+        {% if p.approx %}<p class="rb-note">Numărul de la {{ p.label }} nu e pe harta OpenStreetMap: am folosit un punct {{ p.approx }}.</p>{% endif %}
+        {% if p.number_missing %}<p class="rb-note">Strada {{ p.label }} nu are numere pe harta OpenStreetMap: am căutat de la cel mai apropiat punct al străzii, nu de la nr. {{ p.number_missing }}.</p>{% endif %}
+      {% endfor %}
       {% if v.options %}
       <div class="rb-opts">
       {% for o in v.options %}
@@ -358,22 +400,32 @@
           <span class="meta">{{ o.total }} min · {{ 'direct' if o.changes == 0 else 'o schimbare' }}{% if o.walk0 + o.walk1 + (o.walk_change or 0) %} · {{ o.walk0 + o.walk1 + (o.walk_change or 0) }} min pe jos{% endif %}</span>
         </div>
         <ol class="rb-steps">
-          {% if o.walk0 %}<li><span class="ic"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg></span><span class="t">{{ o.start_hm }}</span> Pleacă pe jos până la stația <b>{{ o.legs[0].board }}</b><small>cam {{ o.walk0 }} min</small></li>{% endif %}
+          {% if o.walk0 %}<li><span class="ic"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg></span><span class="t">{{ o.start_hm }}</span> Pleacă pe jos până la stația <b>{{ o.legs[0].board }}</b><small>cam {{ o.walk0 }} min{% if o.walk0_m %}, {{ o.walk0_m }} m{% endif %}</small></li>{% endif %}
           {% for leg in o.legs %}
           {% if not loop.first and o.walk_change %}<li><span class="ic"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg></span>Mergi pe jos până la stația <b>{{ leg.board }}</b><small>cam {{ o.walk_change }} min</small></li>{% endif %}
           <li class="bus"><span class="ic"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 16c0 .88.39 1.67 1 2.22V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM18 11H6V6h12v5z"/></svg></span><span class="t">{{ leg.dep_hm }}</span> Urcă în <a class="rb-badge {{ leg.group }}" href="{{ leg.path }}">{{ leg.code }}</a> spre {{ leg.to }}, din stația <b>{{ leg.board }}</b>
             {% if loop.first %}<span class="rb-countdown" data-dep="{{ leg.dep }}"></span>{% endif %}
             <small>{{ leg.n }} {{ 'stație' if leg.n == 1 else 'stații' }}, {{ leg.ride }} min · coboară la <b>{{ leg.alight }}</b> la {{ leg.arr_hm }}</small></li>
           {% endfor %}
-          {% if o.walk1 %}<li><span class="ic"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg></span>Mergi pe jos până la {{ v.dst.label if v.dst.kind == 'street' else 'destinație' }}<small>cam {{ o.walk1 }} min</small></li>{% endif %}
+          {% if o.walk1 %}<li><span class="ic"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg></span>Mergi pe jos până la {{ v.dst.label if v.dst.kind in ('street', 'address') else 'destinație' }}<small>cam {{ o.walk1 }} min{% if o.walk1_m %}, {{ o.walk1_m }} m{% endif %}</small></li>{% endif %}
           <li class="end"><span class="ic"></span><span class="t">{{ o.arrive_hm }}</span> Ajungi la <b>{{ v.dst.label or v.dst.name }}</b></li>
         </ol>
       </section>
       {% endfor %}
       </div>
-      <p class="rb-note">Orele sunt din orarul RAT de azi, nu din GPS: autobuzele pot întârzia. Timpul de mers pe jos e estimat din distanță, iar pentru o stradă îl socotim până la cel mai apropiat punct al ei. Pozițiile stațiilor și străzile: © contribuitorii <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL).</p>
+      {% endif %}
+      {% if v.walk_only %}
+      <section class="rb-block rb-walkonly"><span class="ic"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M13.5 5.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.8 8.9 7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7"/></svg></span><span><b>Pe jos: cam {{ v.walk_only.min }} min</b> ({{ '%.1f'|format(v.walk_only.m / 1000) if v.walk_only.m >= 1000 else v.walk_only.m ~ ' m' }}{{ ' km' if v.walk_only.m >= 1000 }}){% if v.options and v.walk_only.min <= v.options[0].total %}, la fel de repede sau mai repede decât autobuzul{% endif %}.</span></section>
+      {% endif %}
+      {% if v.options %}
+      <p class="rb-note">Orele sunt din orarul RAT de azi, nu din GPS: autobuzele pot întârzia. {% if v.has_walk %}Drumul pe jos îl calculăm pe străzile, trotuarele și aleile din OpenStreetMap, la pas normal (75 m pe minut); pentru o stradă fără număr îl socotim de la cel mai apropiat punct al ei.{% else %}Timpul de mers pe jos e estimat din distanță, iar pentru o stradă îl socotim până la cel mai apropiat punct al ei.{% endif %} Pozițiile stațiilor, adresele și străzile: © contribuitorii <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL).</p>
       {% else %}
-      <section class="rb-block"><b>Nu am găsit un autobuz{% if v.start_hm %} după ora {{ v.start_hm }}{% endif %}</b> de lângă {{ v.src.name }} până lângă {{ v.dst.name }}, nici direct, nici cu o schimbare. Poate e prea târziu pentru azi sau locurile sunt prea departe de o stație (căutăm stațiile pe o rază de cam 10 minute de mers pe jos).</section>
+      <section class="rb-block"><b>Nu am găsit un autobuz{% if v.start_hm %} după ora {{ v.start_hm }}{% endif %}</b> de lângă {{ v.src.name }} până lângă {{ v.dst.name }}, nici direct, nici cu o schimbare. Poate e prea târziu pentru azi sau locurile sunt prea departe de o stație (căutăm stațiile pe o rază de cam 13 minute de mers pe jos).</section>
+      {% endif %}
+      {% if v.route %}
+      <section class="rb-block"><h2>Trasee înrudite</h2>
+        <ul class="rb-pop"><li><a href="{{ v.route.reverse }}">{{ v.route.label_b }} → {{ v.route.label_a }} (întoarcerea)</a></li>{% for path, a, b in v.route.others %}<li><a href="{{ path }}">{{ a }} → {{ b }}</a></li>{% endfor %}</ul>
+      </section>
       {% endif %}
     {% endif %}
   {% endif %}
