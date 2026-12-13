@@ -529,15 +529,42 @@ _ANALYTICS_SKIP = ('/static', '/admin', '/api/', '/robots', '/sitemap', '/google
 
 def _empty_analytics(today):
     return {'date': today, 'total_views': 0, 'unique_visitors': 0, 'bot_views': 0, 'visitors': [],
+            'human_views': 0, 'human_visitors': 0, 'humans': [],
             'pages': {}, 'referrers': {}, 'utm_sources': {}, 'utm_campaigns': {}, 'views': []}
 
 
+def _analytics_day(dt=None):
+    """Ziua statisticilor, pe ora României (serverul poate rula pe UTC)."""
+    return (dt or datetime.now(_BUCHAREST)).astimezone(_BUCHAREST).strftime('%Y-%m-%d')
+
+
 def _client_ip():
-    """IP-ul real al vizitatorului în spatele nginx (gunicorn ascultă pe 127.0.0.1)."""
+    """IP-ul real al vizitatorului.
+
+    Ordinea: CF-Connecting-IP (pus de Cloudflare), X-Real-IP (pus de nginx), apoi ULTIMA adresă din
+    X-Forwarded-For (adăugată de proxy-ul nostru). Prima adresă din X-Forwarded-For o poate trimite
+    oricine, deci nu o folosim.
+    """
+    for header in ('CF-Connecting-IP', 'X-Real-IP'):
+        value = (request.headers.get(header) or '').strip()
+        if value:
+            return value
     forwarded = request.headers.get('X-Forwarded-For', '')
     if forwarded:
-        return forwarded.split(',')[0].strip()
-    return request.headers.get('X-Real-IP') or request.remote_addr or ''
+        return forwarded.split(',')[-1].strip()
+    return request.remote_addr or ''
+
+
+_BOT_UA_MARKERS = ('bot', 'crawler', 'spider', 'curl', 'wget', 'python-requests', 'headless',
+                   'facebookexternalhit', 'preview', 'lighthouse', 'pagespeed', 'monitor', 'scrapy',
+                   'httpclient', 'go-http', 'java/', 'okhttp', 'axios', 'node-fetch')
+
+
+def _looks_like_bot():
+    """Boții declarați și scripturile: fără User-Agent de browser sau fără Accept-Language."""
+    ua = (request.headers.get('User-Agent') or '').lower()
+    return (not ua or len(ua) < 20 or not request.headers.get('Accept-Language')
+            or any(marker in ua for marker in _BOT_UA_MARKERS))
 
 
 def _visitor_id(day):
@@ -588,7 +615,7 @@ def record_view(view, today=None):
     ca fișierul să nu ajungă niciodată pe jumătate scris.
     """
     import fcntl
-    today = today or datetime.now().strftime('%Y-%m-%d')
+    today = today or _analytics_day()
     ANALYTICS_DIR.mkdir(parents=True, exist_ok=True)
     path = ANALYTICS_DIR / f'{today}.json'
     with _analytics_lock, open(ANALYTICS_DIR / '.lock', 'a') as lock:
@@ -623,6 +650,43 @@ def record_view(view, today=None):
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 
+def record_human(visitor, today=None):
+    """Vizitator confirmat: pagina a rulat JavaScript în browser (semnalul /api/v).
+
+    Cei mai mulți roboți descarcă HTML-ul fără să ruleze scripturi, deci nu ajung aici.
+    `human_visitors` e cifra de „vizitatori unici” din panou; `unique_visitors` rămâne cifra brută.
+    """
+    import fcntl
+    today = today or _analytics_day()
+    ANALYTICS_DIR.mkdir(parents=True, exist_ok=True)
+    path = ANALYTICS_DIR / f'{today}.json'
+    with _analytics_lock, open(ANALYTICS_DIR / '.lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            data = _read_analytics(path, today)
+            data['human_views'] = data.get('human_views', 0) + 1
+            humans = set(data.get('humans', []))
+            humans.add(visitor)
+            data['humans'] = sorted(humans)
+            data['human_visitors'] = len(humans)
+            _write_analytics(path, data)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+@app.route('/api/v', methods=['POST'])
+def analytics_beacon():
+    """Semnalul trimis de browser după ce pagina s-a încărcat (navigator.sendBeacon, fără cookie)."""
+    try:
+        if not _looks_like_bot() and not session.get('admin_logged_in'):
+            path = (request.get_data(as_text=True) or '')[:300]
+            if path.startswith('/') and not path.startswith(_ANALYTICS_SKIP):
+                record_human(_visitor_id(_analytics_day()))
+    except Exception as e:
+        print(f"Analytics beacon error: {e}")
+    return ('', 204)
+
+
 @app.after_request
 def track_visit(response):
     """Statistici interne: doar paginile care există (200, HTML sau Markdown), fără boți și fără admin."""
@@ -636,9 +700,7 @@ def track_visit(response):
         purpose = (request.headers.get('Sec-Purpose') or request.headers.get('Purpose') or '').lower()
         if 'prefetch' in purpose or 'prerender' in purpose or session.get('admin_logged_in'):
             return response
-        ua = (request.headers.get('User-Agent') or '').lower()
-        if (not ua or len(ua) < 20 or not request.headers.get('Accept-Language')
-                or any(bot in ua for bot in ('bot', 'crawler', 'spider', 'curl', 'wget', 'python-requests', 'headless'))):
+        if _looks_like_bot():
             # Browserele reale trimit mereu Accept-Language; boții de obicei nu
             record_bot_view()
             return response
@@ -653,8 +715,8 @@ def track_visit(response):
             'utm_source': request.args.get('utm_source', ''),
             'utm_medium': request.args.get('utm_medium', ''),
             'utm_campaign': request.args.get('utm_campaign', ''),
-            'timestamp': datetime.now().isoformat(),
-            'visitor': _visitor_id(datetime.now().strftime('%Y-%m-%d')),
+            'timestamp': datetime.now(_BUCHAREST).isoformat(timespec='seconds'),
+            'visitor': _visitor_id(_analytics_day()),
         })
     except Exception as e:
         print(f"Analytics tracking error: {e}")
@@ -1252,7 +1314,8 @@ def admin_dashboard():
     analytics_week = []
 
     try:
-        today_dt = datetime.now()
+        today_dt = datetime.now(_BUCHAREST)
+        today = _analytics_day(today_dt)
         # Today, yesterday, last 7 days (fișierele stricate se recuperează, nu opresc panoul)
         analytics_today = _read_analytics(ANALYTICS_DIR / f'{today}.json', today)
         yesterday = (today_dt - timedelta(days=1)).strftime('%Y-%m-%d')
@@ -1260,17 +1323,20 @@ def admin_dashboard():
         for i in range(6, -1, -1):
             day = (today_dt - timedelta(days=i)).strftime('%Y-%m-%d')
             day_data = _read_analytics(ANALYTICS_DIR / f'{day}.json', day)
-            # None pentru zilele de dinainte de numărarea vizitatorilor unici
+            # None pentru zilele de dinainte de confirmarea prin JavaScript
             analytics_week.append({'date': day, 'views': day_data.get('total_views', 0),
-                                   'visitors': day_data.get('unique_visitors')})
+                                   'visitors': day_data.get('human_visitors')})
     except Exception as e:
         print(f"Error loading analytics: {e}")
 
     # Compute top referrers, pages, UTM data
     views_today = analytics_today.get('total_views', 0)
     views_yesterday = analytics_yesterday.get('total_views', 0)
-    visitors_today = analytics_today.get('unique_visitors')
-    visitors_yesterday = analytics_yesterday.get('unique_visitors')
+    # Vizitatori unici = confirmați de browser (JavaScript); cifra brută include roboții nedeclarați
+    visitors_today = analytics_today.get('human_visitors')
+    visitors_yesterday = analytics_yesterday.get('human_visitors')
+    raw_visitors_today = analytics_today.get('unique_visitors')
+    raw_visitors_yesterday = analytics_yesterday.get('unique_visitors')
     bots_today = analytics_today.get('bot_views', 0)
     week_views = sum(d['views'] for d in analytics_week)
     week_visitors = sum(d['visitors'] or 0 for d in analytics_week)
@@ -1312,6 +1378,8 @@ def admin_dashboard():
         views_yesterday=views_yesterday,
         visitors_today=visitors_today,
         visitors_yesterday=visitors_yesterday,
+        raw_visitors_today=raw_visitors_today,
+        raw_visitors_yesterday=raw_visitors_yesterday,
         bots_today=bots_today,
         week_views=week_views,
         week_visitors=week_visitors,

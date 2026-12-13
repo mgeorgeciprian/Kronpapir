@@ -97,3 +97,55 @@ def test_snowflake_on_banner_only_in_winter(monkeypatch):
     assert 'class="header-snowflake"' in c.get("/politica-editoriala").data.decode()
     FakeDT.month_value = 7
     assert 'class="header-snowflake"' not in c.get("/politica-editoriala").data.decode()
+
+
+BROWSER = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Firefox/130", "Accept-Language": "ro-RO,ro;q=0.9"}
+
+
+def test_beacon_counts_confirmed_visitors_separately(tmp_path, monkeypatch):
+    monkeypatch.setattr(webapp, "ANALYTICS_DIR", tmp_path)
+    monkeypatch.setattr(webapp, "_analytics_day", lambda dt=None: "2026-12-13")
+    c = webapp.app.test_client()
+    other = {**BROWSER, "User-Agent": "Mozilla/5.0 (Macintosh) Safari/605.1.15 Version/18"}
+    # trei pagini încărcate, dar doar doi oameni au rulat JavaScript (unul de două ori)
+    for headers in (BROWSER, other, {**BROWSER, "CF-Connecting-IP": "203.0.113.9"}):
+        c.get("/politica-editoriala", headers=headers)
+    assert c.post("/api/v", data="/politica-editoriala", headers=BROWSER).status_code == 204
+    c.post("/api/v", data="/local", headers=BROWSER)
+    c.post("/api/v", data="/politica-editoriala", headers=other)
+    # ignorate: bot declarat, fără Accept-Language, cale invalidă, cale de admin
+    c.post("/api/v", data="/x", headers={"User-Agent": "Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com)"})
+    c.post("/api/v", data="/x", headers={"User-Agent": BROWSER["User-Agent"]})
+    c.post("/api/v", data="https://evil.example/", headers=BROWSER)
+    c.post("/api/v", data="/admin", headers=BROWSER)
+    data = json.loads((tmp_path / "2026-12-13.json").read_text())
+    assert data["unique_visitors"] == 3          # brut: trei combinații IP + browser
+    assert data["human_visitors"] == 2           # confirmați de browser
+    assert data["human_views"] == 3
+    assert "/api/v" not in data["pages"]
+
+
+def test_client_ip_ignores_spoofed_forwarded_for():
+    with webapp.app.test_request_context(headers={"X-Forwarded-For": "1.2.3.4, 198.51.100.7"}):
+        assert webapp._client_ip() == "198.51.100.7"
+    with webapp.app.test_request_context(headers={"X-Forwarded-For": "1.2.3.4", "CF-Connecting-IP": "203.0.113.9"}):
+        assert webapp._client_ip() == "203.0.113.9"
+
+
+def test_analytics_day_uses_bucharest_time():
+    from datetime import datetime, timezone
+    # 23:30 UTC pe 12 decembrie = 01:30 pe 13 decembrie la București
+    assert webapp._analytics_day(datetime(2026, 12, 12, 23, 30, tzinfo=timezone.utc)) == "2026-12-13"
+
+
+def test_dashboard_shows_confirmed_visitors(tmp_path, monkeypatch):
+    monkeypatch.setattr(webapp, "ANALYTICS_DIR", tmp_path)
+    day = webapp._analytics_day()
+    (tmp_path / f"{day}.json").write_text(json.dumps({
+        "date": day, "total_views": 900, "unique_visitors": 770, "human_visitors": 41, "humans": [],
+        "pages": {}, "referrers": {}, "utm_sources": {}, "utm_campaigns": {}, "views": []}))
+    c = webapp.app.test_client()
+    with c.session_transaction() as s:
+        s["admin_logged_in"] = True
+    html = c.get("/admin").get_data(as_text=True)
+    assert ">41<" in html.replace(" ", "") and "770 brut" in html

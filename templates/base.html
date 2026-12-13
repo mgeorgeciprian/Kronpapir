@@ -548,7 +548,7 @@
         </div>
       </div>
       <div class="footer-bottom">
-        <p>&copy; 2025—2026 KronPapir · Proiect independent &nbsp;|&nbsp; <a href="/confidentialitate" style="color: rgba(255,255,255,0.9);">Confidențialitate</a> &nbsp;|&nbsp; <a href="/termeni" style="color: rgba(255,255,255,0.9);">Termeni</a> &nbsp;|&nbsp; <a href="/contact" style="color: rgba(255,255,255,0.9);">Contact</a></p>
+        <p>&copy; 2025—2026 KronPapir · Proiect independent &nbsp;|&nbsp; <a href="/confidentialitate" style="color: rgba(255,255,255,0.9);">Confidențialitate</a> &nbsp;|&nbsp; <a href="/termeni" style="color: rgba(255,255,255,0.9);">Termeni</a> &nbsp;|&nbsp; <a href="/contact" style="color: rgba(255,255,255,0.9);">Contact</a>{% if not adsense_enabled %} &nbsp;|&nbsp; <a href="#" class="cookie-settings-link" style="color: rgba(255,255,255,0.9);">Setări cookie</a>{% endif %}</p>
       </div>
     </div>
   </footer>
@@ -581,6 +581,26 @@
       .catch(() => {});
   })();
 
+  </script>
+
+  <script>
+    // Statistici interne: un semnal fără cookie după ce pagina e vizibilă. Roboții care nu rulează
+    // JavaScript și browserele automatizate (navigator.webdriver) nu se numără ca vizitatori.
+    (function () {
+      if (navigator.webdriver || !navigator.sendBeacon) return;
+      var sent = false;
+      function send() {
+        if (sent || document.visibilityState !== 'visible') return;
+        sent = true;
+        try { navigator.sendBeacon('/api/v', location.pathname); } catch (e) {}
+      }
+      if (document.prerendering) {
+        document.addEventListener('prerenderingchange', send, { once: true });
+      } else {
+        send();
+        document.addEventListener('visibilitychange', send);
+      }
+    })();
   </script>
 
   {% block extra_js %}{% endblock %}

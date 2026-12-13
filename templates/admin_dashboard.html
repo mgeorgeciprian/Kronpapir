@@ -49,12 +49,12 @@
     <div class="stat-card" style="background: linear-gradient(135deg, #1a3a5c 0%, #2d5a8c 100%);">
       <div class="stat-number">{{ visitors_today if visitors_today is not none else '-' }}</div>
       <div class="stat-label">Vizitatori Unici Azi</div>
-      <div class="stat-sub">{{ views_today }} afișări pagini</div>
+      <div class="stat-sub">{{ views_today }} afișări pagini{% if raw_visitors_today %} · {{ raw_visitors_today }} brut{% endif %}</div>
     </div>
     <div class="stat-card" style="background: linear-gradient(135deg, #3a1a5c 0%, #5a2d8c 100%);">
       <div class="stat-number">{{ visitors_yesterday if visitors_yesterday is not none else '-' }}</div>
       <div class="stat-label">Vizitatori Unici Ieri</div>
-      <div class="stat-sub">{{ views_yesterday }} afișări pagini</div>
+      <div class="stat-sub">{{ views_yesterday }} afișări pagini{% if raw_visitors_yesterday %} · {{ raw_visitors_yesterday }} brut{% endif %}</div>
     </div>
     <div class="stat-card" style="background: linear-gradient(135deg, #5c3a1a 0%, #8c5a2d 100%);">
       <div class="stat-number" style="font-size: 1.4rem;">{{ top_referrer_name }}</div>
@@ -86,7 +86,7 @@
       </div>
       {% endfor %}
     </div>
-    <p class="sparkline-legend">Bară = afișări pagini · „unici” = vizitatori unici în ziua respectivă{% if not week_visitors_complete %} · * zilele marcate „-” sunt dinaintea numărării vizitatorilor unici{% endif %}</p>
+    <p class="sparkline-legend">Bară = afișări pagini (inclusiv roboți nedeclarați) · „unici” = vizitatori confirmați de browser (au rulat JavaScript), pe ora României · „brut” = toți cei care au cerut o pagină cu User-Agent de browser{% if not week_visitors_complete %} · * zilele marcate „-” sunt dinaintea numărării prin browser{% endif %}</p>
   </div>
   {% endif %}
 
